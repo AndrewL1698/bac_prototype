@@ -19,5 +19,6 @@ markers = [
     "media: needs FFmpeg and generated fixtures (run on Colab)",
     "api: needs ANTHROPIC_API_KEY",
     "network: needs the internet (Spotify/YouTube); run on Colab",
+    "e2e: drives the app in a browser (pytest-playwright + chromium); run on Colab",
 ]
 filterwarnings = ["ignore::DeprecationWarning"]

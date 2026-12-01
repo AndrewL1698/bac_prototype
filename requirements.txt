@@ -29,3 +29,5 @@ matplotlib>=3.8
 tqdm
 joblib
 pytest>=8
+pytest-playwright==0.10.0  # e2e tests (phase 24); browsers: playwright install --with-deps chromium
+playwright==1.65.3
