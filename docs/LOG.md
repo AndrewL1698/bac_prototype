@@ -405,3 +405,9 @@ Format:
 - Next: with `ANTHROPIC_API_KEY`: `test_why_live` and the smoke claude check. App test with the YouTube box ticked (Andrew). Andrew's call: weight valence lower in the audio match or raise `w_sent` (RESULTS). Then merge #15, then #16.
 - Blockers: no `ANTHROPIC_API_KEY` / `YOUTUBE_COOKIES` in Colab Secrets yet.
 - Heads-up: Colab gotchas: (1) the shared song cache on Drive holds fields from the phase 14 branch; `main` crashes on those songs until a `load_cached` fix like 4742b12 merges. (2) Two processes compiling librosa's numba code at once can corrupt numba's on-disk cache, after which every song analysis segfaults (on `main` too); fix: delete `*.nbi`/`*.nbc` under the librosa package. Run heavy jobs one at a time. (3) `smoke_models.py` mert check failed on `main` with transformers 5.22 (fixed in #15). (4) `colab_bootstrap.py` crashes when the runtime has no GPU (nvidia-smi missing).
+
+## 2026-12-01 15:45 ET | Shiven | phase 15 | branch phase-15-personalize
+- Done: PR #14 review (Keshav): personalization is off by default (`importance.personalize.enabled: false`) and records nothing while off, since everyone on one share link is one user. Tests: off by default records and changes nothing; the GPU pipeline test checks a recut with defaults stores nothing, then enables it. Merged main (PLAN: kept every row and decision, phase 15 checklist updated: days 1-3 and 4-7 merged).
+- Next: Colab `pytest -q` on the merged branch, then merge.
+- Blockers: none.
+- Heads-up: `importance.personalize.enabled` now defaults to false; nothing changes for anyone unless they turn it on.

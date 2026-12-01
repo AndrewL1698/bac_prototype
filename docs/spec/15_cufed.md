@@ -88,7 +88,7 @@ python -m training.importance.evaluate_cufed --deploy      # only after reading 
 
 Learn from each user's pins and excludes (`Session.pins` = shots marked Keep, `Session.excluded` = shots marked Remove) to nudge importance for that user, across albums. Today they only act inside one session (kept shots are forced in, removed shots are dropped); nothing carries over.
 
-**Module `montage/importance/personalize.py`.** Settings in `importance.personalize`.
+**Module `montage/importance/personalize.py`.** Settings in `importance.personalize`. **Off by default** (`enabled: false`): the app has no per-user identity yet (everyone on one Colab share link is the same `MONTAGE_USER`), so a shared prefs file would mix every visitor's clicks and make a live demo's cuts depend on earlier visitors (PR #14 review). While off, nothing is recorded and nothing is nudged; turn it on (`--set importance.personalize.enabled=true`) for single-user runs, and by default once the app has real per-user identity.
 
 - **Evidence.** When a recut applies pins or excludes, `record(session_id, features, pins, excluded)` stores, for that session, the sum and count of the CLIP embeddings (`features.arrays["emb"]`, L2-normalized) of the kept shots (`pos`) and of the removed shots (`neg`). Re-recording a session replaces its evidence, so "Stop keeping" / "Put back" take the shot out again. File: `DATA_ROOT/prefs/<user>.json` (`paths.user()`), written atomically; the newest `max_sessions` (50) sessions are kept. Only these per-session sums are stored: no photos, ids or file names.
 - **Preference score** for a candidate with embedding e: `cos(e, mean_pos) - cos(e, mean_neg)` over all stored sessions (each term only when that side has evidence).
