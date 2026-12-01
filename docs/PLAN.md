@@ -95,10 +95,11 @@ Extension (2 weeks, see ROADMAP.md)
 - [x] **17. Story/event ordering** (Track 4; ROADMAP item 4; done on `phase-17-story-order`, PR): story order by default (spec 05) and a timeline term in the planner (spec 06); the event coverage term was not needed (see Decisions)
 - [ ] **18. Eval v2 (slim): more albums, with/without brief, song-pick mini study** (Track 4; ROADMAP item 8; spec TBD)
 - [ ] **22. Image-set <-> music contrastive model** (Track 3; ROADMAP F1 stage B; go/no-go on day 3; spec TBD)
-- [ ] **23. "My montages" gallery** (Track 4; ROADMAP F5; spec TBD)
+- [ ] **23. "My montages" gallery** (Track 4; ROADMAP F5): folded into phase 24 as 24.1a (2026-12-01)
 - [ ] **24. Simple everyday UI** (Andrew; ROADMAP F6; `spec/24_simple_ui.md`; Track 4 reviews)
   - [ ] 24.0 Gradio cleanup: 3-step flow at `/`, team lab at `/lab`, calmer Print Table look
-  - [ ] 24.1 React (TypeScript) frontend on `@gradio/client`, served from the same VM and share link
+  - [ ] 24.1a My montages backend (phase 23): saved montages, uploads kept on Drive, gallery endpoints, basic auth
+  - [ ] 24.1b React (TypeScript) dashboard + editor on `@gradio/client`, served from the same VM and share link
   - [ ] 24.2 FastAPI + React switch, only on a trigger in spec 24 section 7
 - Dropped in the 2-week re-scope (2026-11-07): 14 temporal emotion, 16 people-aware editing, 19 learned editing preferences, 20 9:16 and variable length, 21 FastAPI + timeline editor (partly back as phase 24, 2026-11-25).
 
@@ -111,7 +112,7 @@ Extension (2 weeks, see ROADMAP.md)
 | 13a. Beat This! mirror | Keshav | phase-13-beat-this-mirror | 2026-11-05 | PR #4; checkpoint cached on Drive; HF mirror upload pending (needs an HF write token) |
 | 15. Photo-album importance (CUFED; spec 15_cufed.md) | Shiven | phase-15-cufed-eval | 2026-11-10 | Track 2; days 1-3 merged (PR #6); days 4-7 done: photo ranker deployed (CUFED tau 0.305 vs 0.079), PR #10; days 8-10 optional |
 | 12.9 sentiment match from audio (MERT head); then 12.10 "why this song" | Andrew | phase-12-sentiment | 2026-11-18 | Track 1 |
-| 24. Simple everyday UI (docs first: spec 24, ROADMAP F6) | Andrew | phase-24-simple-ui-docs | 2026-11-25 | Track 4 (Keshav) to review the PR |
+| 24. Simple everyday UI (docs first: spec 24, ROADMAP F5 + F6) | Andrew | phase-24-simple-ui-docs | 2026-11-25 | PR #17; 24.1 redesigned 2026-12-01 (dashboard + editor, gallery folded in); Track 4 (Keshav) to review |
 
 ## Decisions
 
@@ -166,6 +167,7 @@ Extension (2 weeks, see ROADMAP.md)
 - 2026-11-05 | Andrew | Spotify Development Mode limits accepted: owner on Premium, at most 5 allowlisted users | extended quota needs about 250k monthly users
 - 2026-11-05 | Keshav | Beat This! checkpoint is fetched by our code (not torch hub): Drive copy, then torch hub cache, then `music.beat_this.sources` in order (pinned HF mirror first, authors' host last); every copy must match the sha256 in config; a failed load retries after `retry_s` instead of never | the authors' host was down for the whole demo and a failure used to stick for the life of the app
 - 2026-11-25 | Andrew | Phase 21 partly back as phase 24 (ROADMAP F6): first a Gradio cleanup (3-step flow at `/`, today's full app as the team lab at `/lab`), then a React frontend on `@gradio/client` served from the same VM; a FastAPI backend only on a spec 24 trigger; the timeline editor stays out | everyday users see too many controls at once; the pipeline and its endpoints stay the same, so each stage is small and reversible
+- 2026-12-01 | Andrew | Phase 24.1 redesigned: React owns `/` (dashboard of past montages), `/new` (a card with today's Media panel, the optional brief and Generate; progress in the card, then the editor opens) and `/m/<id>` (editor with a Song and brief panel to switch the song and Regenerate); Gradio's everyday page moves to `/simple`. Phase 23 gallery folded in as 24.1a: saved after the first Generate (not from `/lab`), one entry per montage always on its latest cut, brief/song/media in the gallery row (no `Session` change), uploads copied to `DATA_ROOT/uploads/<user>/` by hash, Gradio basic auth with `MONTAGE_APP_PASSWORD`. Still on `@gradio/client`; FastAPI stays trigger-only | a dashboard is the gallery, and nobody had claimed phase 23; saved montages must reopen after a runtime recycle; a list of personal photos needs a password on a public share link
 
 ## Setup checklist
 
