@@ -1,6 +1,8 @@
 """Personalization from pins and excludes (spec 15 section 6).
 
-Each recut that applies Keep/Remove stores, per session, the sum and count of the CLIP embeddings of the kept
+Off by default (`importance.personalize.enabled`): everyone on one share link is the same user, so until the app
+has real per-user identity a shared file would mix all visitors' clicks. When enabled, each recut that applies
+Keep/Remove stores, per session, the sum and count of the CLIP embeddings of the kept
 (pos) and removed (neg) shots in DATA_ROOT/prefs/<user>.json. Later cuts nudge importance toward shots that look
 like the kept ones and away from shots like the removed ones, within each modality, with a weight that grows
 with the evidence and never exceeds beta_max.
@@ -50,7 +52,10 @@ def _side(emb: np.ndarray, rows: list[int]) -> tuple[list[float], int]:
 
 
 def record(session_id: str, features, pins: list[str], excluded: list[str], user: str | None = None) -> dict:
-    """Replace this session's evidence with its current pins and excludes (empty: the session is dropped)."""
+    """Replace this session's evidence with its current pins and excludes (empty: the session is dropped).
+    Disabled: nothing is written (one share link is one user, so the file would mix everyone's clicks)."""
+    if not get_config().importance.personalize.enabled:
+        return load(user)
     idx = features.index()
     emb = np.asarray(features.arrays["emb"])
     pos_sum, pos_n = _side(emb, [idx[c] for c in dict.fromkeys(pins) if c in idx])

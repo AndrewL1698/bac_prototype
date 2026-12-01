@@ -3,8 +3,16 @@ import json
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from montage import config
+
+
+@pytest.fixture(autouse=True)
+def enabled():
+    """Personalization is off by default; these tests exercise it switched on."""
+    with config.override({"importance.personalize.enabled": True}):
+        yield
 
 
 def feats(seed=0):
@@ -15,6 +23,17 @@ def feats(seed=0):
     ids = [f"c{i}" for i in range(12)]
     return SimpleNamespace(arrays={"emb": emb, "is_video": np.r_[np.zeros(6, bool), np.ones(6, bool)]}, ids=ids,
                            index=lambda: {c: i for i, c in enumerate(ids)})
+
+
+def test_off_by_default_records_and_changes_nothing(fresh_root):
+    from montage.importance import personalize as P
+    f = feats()
+    final = np.linspace(0, 1, 12)
+    with config.override({"importance.personalize.enabled": False}):
+        P.record("s1", f, pins=["c0", "c1"], excluded=["c3", "c4"])
+        assert not P.prefs_path().exists()
+        assert np.array_equal(P.apply(final, f)[0], final)
+    assert not config.load_config().importance.personalize.enabled  # the shipped default
 
 
 def test_record_replace_put_back_and_cap(fresh_root):

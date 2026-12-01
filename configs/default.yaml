@@ -69,7 +69,7 @@ importance:
   ranker_weights: "importance_ranker.pt"              # video ranker (phase 10A); also scores photos if no photo ranker
   photo_ranker_weights: "importance_ranker_photo.pt"  # photo ranker (phase 15, CUFED); used for photo candidates when present
   personalize:                    # spec 15 section 6: nudge importance from each user's Keep/Remove across albums
-    enabled: true
+    enabled: false                # off until the app has real per-user identity: everyone on one share link is one user
     beta_max: 0.3                 # largest weight of the preference rank (chosen by evaluate_personalize)
     half_evidence: 10             # kept + removed shots at which the weight reaches half of beta_max
     min_events: 3                 # fewer kept + removed shots: no nudge
