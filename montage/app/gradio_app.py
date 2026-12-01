@@ -287,10 +287,11 @@ def build_app():
         return songpick_ui.paste_code(text)
 
     @friendly
-    def on_sp_suggest(files, album, hist_files, sp, mode, progress=gr.Progress()):
-        progress(0.2, desc="reading capture dates")
+    def on_sp_suggest(files, album, hist_files, sp, mode, yt_ok, progress=gr.Progress()):
+        progress(0.02, desc="reading your photos")
         hist = [f if isinstance(f, str) else f.name for f in (hist_files or [])]
-        choices, pick, md = songpick_ui.suggest(media_list(files, album), hist or None, sp, mode)
+        choices, pick, md = songpick_ui.suggest(media_list(files, album), hist or None, sp, mode,
+                                                progress=lambda f, m: progress(f, desc=m), youtube_ok=bool(yt_ok))
         return gr.Radio(choices=choices, value=choices[0][1] if choices else None), pick, md
 
     @friendly
@@ -311,6 +312,12 @@ def build_app():
         with gr.Row(elem_id="workspace"):
             with gr.Column(scale=3, min_width=260, elem_classes="ws-panel"):
                 gr.Markdown("Media", elem_classes="panel-title")
+                # Connecting reloads the page (Spotify sends the browser back), so it comes before the uploads
+                sp_state = gr.State({})
+                sp_connect = gr.Button("Connect Spotify (for song suggestions)", size="sm")
+                sp_status = gr.Markdown("")
+                sp_url_in = gr.Textbox(visible=False)
+                sp_url_out = gr.Textbox(visible=False)
                 # the source radios only show when demo media exists; they keep exactly one input live
                 media_src = gr.Radio(["Upload media", "Demo album"], value="Upload media", show_label=False,
                                      container=False, visible=bool(albums))
@@ -320,26 +327,22 @@ def build_app():
                                     container=False, visible=bool(songs))
                 song_file = gr.Audio(label="Song", type="filepath", elem_id="song")
                 song_choice = gr.Dropdown(choices=[""] + songs, value="", label="Demo song", visible=False)
-                sp_state = gr.State({})
                 sp_pick = gr.State(None)
                 with gr.Accordion("Pick a song for me (Spotify)", open=False):
-                    gr.Markdown("Connect Spotify first (read-only: recent plays and top songs), then add photos, "
-                                "choose how to pick, and press **Suggest songs**. Connecting reloads this page.")
+                    gr.Markdown("Press **Connect Spotify** at the top before adding photos (it reloads this page; "
+                                "read-only: recent plays and top songs), then choose how to pick and press "
+                                "**Suggest songs**.")
                     from montage.config import get_config as _cfg
                     sp_mode = gr.Radio(label="How to pick", choices=songpick_ui.MODE_CHOICES,
                                        value=_cfg().songpick.default_mode)
-                    with gr.Row():
-                        sp_connect = gr.Button("Connect Spotify")
-                        sp_suggest = gr.Button("Suggest songs")
-                    sp_status = gr.Markdown("")
-                    sp_url_in = gr.Textbox(visible=False)
-                    sp_url_out = gr.Textbox(visible=False)
                     sp_hist = gr.File(label="Your Spotify history (data export JSON files)", file_count="multiple",
                                       file_types=[".json"], visible=_cfg().songpick.default_mode == "export")
+                    sp_yt = gr.Checkbox(label="Fetch the audio of the top suggested songs from YouTube, to match how "
+                                              "they sound (only for songs you're allowed to use)",
+                                        value=_cfg().songpick.youtube.enabled)
+                    sp_suggest = gr.Button("Suggest songs")
                     sp_choice = gr.Radio(label="Suggested songs", choices=[])
                     sp_md = gr.Markdown("")
-                    sp_yt = gr.Checkbox(label="Fetch the song's audio from YouTube (only for songs you're allowed to use)",
-                                        value=_cfg().songpick.youtube.enabled)
                     sp_use = gr.Button("Use this song")
                     with gr.Accordion("Spotify page asked you to paste a code?", open=False):
                         sp_code = gr.Textbox(label="Code from the Spotify sign-in page")
@@ -431,7 +434,7 @@ def build_app():
                          ).success(None, [sp_url_out], None, js="(u) => { if (u) { window.location.href = u; } }")
         sp_code_btn.click(on_sp_paste, [sp_code], [sp_state, sp_status])
         sp_mode.change(lambda m: gr.update(visible=m == "export"), [sp_mode], [sp_hist])
-        sp_suggest.click(on_sp_suggest, [files, album, sp_hist, sp_state, sp_mode], [sp_choice, sp_pick, sp_md])
+        sp_suggest.click(on_sp_suggest, [files, album, sp_hist, sp_state, sp_mode, sp_yt], [sp_choice, sp_pick, sp_md])
         sp_use.click(on_sp_use, [sp_choice, sp_pick, sp_yt], [song_file, song_choice, sp_md, song_src])
         gen_btn.click(on_generate, [files, album, song_file, song_choice, brief, seed, target_len, excerpt_start,
                                     thumbs, system, ui], outs, api_name="generate", show_progress_on=video)

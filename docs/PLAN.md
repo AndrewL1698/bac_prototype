@@ -84,11 +84,17 @@ Day 2
   - [x] evaluation parts (Track B): eval grid, metrics, render check, report, RESULTS.md (merged 2026-10-27; the live vote runs at the demo)
 
 Extension (2 weeks, see ROADMAP.md)
-- [ ] **12. Song pick: three modes + vibe/sentiment match** (Track 1; ROADMAP F1; `spec/12_songpick.md`; claimed by Andrew, provisional; spec needs the release-date and best-vibe modes)
+- [ ] **12. Song pick: three modes + vibe/sentiment match** (Track 1, Andrew; ROADMAP F1; `spec/12_songpick.md`)
+  - [x] 12.1-12.7b: Spotify connect, three modes, suggestions, opt-in YouTube audio, app (Andrew; merged, PR #5)
+  - [x] 12.8 vibe match, stage A: song tags vs the photos' CLIP embedding and mood (Andrew; PR #9)
+  - [ ] 12.9 sentiment match from the song's audio (MERT head); 12.10 "why this song"
 - [ ] **13. Per-shot render cache + Beat This! mirror** (ROADMAP items 6-7)
   - [x] per-shot render cache (Keshav; `spec/13_render_cache.md`; merged 2026-11-05, PR #1)
   - [ ] Beat This! mirror (whoever finishes first; spec TBD)
-- [ ] **15. Photo-album importance (CUFED)** (Track 2; ROADMAP item 2; spec TBD)
+- [ ] **15. Photo-album importance (CUFED)** (Track 2, Shiven; ROADMAP item 2; `spec/15_cufed.md`)
+  - [x] days 1-3: CUFED download, label mapping, features (PR #6)
+  - [x] days 4-7: photo ranker trained, evaluated and deployed (PR #10)
+  - [ ] days 8-10: personalization from Keep/Remove (PR #14; off by default)
 - [x] **17. Story/event ordering** (Track 4; ROADMAP item 4; done on `phase-17-story-order`, PR): story order by default (spec 05) and a timeline term in the planner (spec 06); the event coverage term was not needed (see Decisions)
 - [ ] **18. Eval v2 (slim): more albums, with/without brief, song-pick mini study** (Track 4; ROADMAP item 8; spec TBD)
 - [ ] **22. Image-set <-> music contrastive model** (Track 3; ROADMAP F1 stage B; go/no-go on day 3; spec TBD)
@@ -101,9 +107,9 @@ Extension (2 weeks, see ROADMAP.md)
 |---|---|---|---|---|
 | 17. Story order (default on, timeline term; no coverage term) | Keshav | phase-17-story-order | 2026-11-08 | Track 4 (provisional, owners TBD); PR for review |
 | Director: hard "no people" filter | Keshav | director-avoid-people | 2026-11-15 | PR for review |
-| 12. Song pick (12.1-12.7b: export, Connect Spotify, three modes, YouTube) | Andrew | phase-12-songpick | 2026-11-04 | PR open for review (2026-11-08); Track 1 owner still to confirm |
 | 13a. Beat This! mirror | Keshav | phase-13-beat-this-mirror | 2026-11-05 | PR #4; checkpoint cached on Drive; HF mirror upload pending (needs an HF write token) |
-| 15. Photo-album importance (CUFED; spec 15_cufed.md) | Shiven | phase-15-personalize | 2026-11-10 | Track 2; days 1-3 merged (PR #6); days 4-7: photo ranker deployed (CUFED tau 0.305 vs 0.079), PR #10; days 8-10: personalization from Keep/Remove done (beta_max 0.3: +0.023 tau for same-type history, -0.006 for an unrelated user), PR next |
+| 15. Photo-album importance (CUFED; spec 15_cufed.md) | Shiven | phase-15-personalize | 2026-11-10 | Track 2; days 1-3 merged (PR #6); days 4-7 merged (PR #10, photo ranker deployed: CUFED tau 0.305 vs 0.079); days 8-10: personalization (off by default), PR #14 |
+| 12.9 sentiment match from audio (MERT head); then 12.10 "why this song" | Andrew | phase-12-sentiment | 2026-11-18 | Track 1 |
 
 ## Decisions
 
@@ -217,3 +223,16 @@ New dev 2 (name TBD)
 - 2026-11-15 | Keshav | An avoid query that names people is a hard filter (face detected, or CLIP "a photo of people" vs "a photo" > 0.5), not only the soft avoid penalty; other avoid queries stay soft | on the Summer Trip album a "no people" brief still kept 12 of 34 shots with faces, with Claude's avoid queries as well as the rules'; the hard filter gives 0, same 51.5 s length (19 longer shots). The generic "a photo of X" contrast is not trusted for other X yet (it flagged 13 "dog" shots in an album with no dog tags)
 - 2026-11-15 | Keshav | No Ken Burns: photos are still frames and panoramas get `fill_blur` instead of the `pan` sweep; config `render.kb_*` and `pano_aspect` removed; old EDLs with `kenburns` still render | product call (Keshav); a still photo also renders faster (one frame computed instead of one per output frame)
 - 2026-11-15 | Keshav | The app loads CLIP in a background thread at start, and every album (not only demo prep) gets its HDR render proxies built in a background thread after ingest | the first generate after an app start spent 10-20 s loading CLIP (RESULTS, render cache); uploaded HDR albums paid tonemapping on every shot of every render
+- 2026-11-10 | Andrew | 12.8 vibe match (stage A): song tags come from Last.fm (Colab Secret `LASTFM_API_KEY`; track tags, artist tags when a track has few) with MusicBrainz artist tags for the gaps (no key, 1 request/s, capped at 10 per Suggest); tags are cached in process memory only, never on disk | Last.fm has the richest mood tags; MusicBrainz keeps it working without a key; a tag list hints at what the user listens to
+- 2026-11-10 | Andrew | Song valence/arousal from tags uses a hand-set lexicon (`configs/tag_mood.tsv`, about 100 mood + genre tags, Russell's circumplex), not a learned model or a third-party norms list | no labelled tag data; simple, inspectable, and the MERT head replaces it once audio exists (12.9)
+- 2026-11-10 | Andrew | Album mood for song matching = tanh((mean raw CLIP mood-pole score - `album_mood_center`) / `album_mood_scale`), pooled per asset; the editor's batch z-scored visual mood is not used | the z-scored album mean is always about 0, so it cannot tell a party album from a calm one
+- 2026-11-11 | Andrew | `album_mood_center` = the mean raw score of the demo + eval albums (valence 0.28, arousal -1.53), `album_mood_scale` valence 1.0, arousal 0.6 (RESULTS.md) | raw arousal is below 0 for every album (the calm poles fit ordinary photos), so a scale alone would call every album calm; only three travel albums so far, recalibrate when others exist
+- 2026-11-10 | Andrew | Suggest songs runs the editor's ingest + feature path (cached), not a lighter CLIP-only pass | train/inference parity and a warm Generate afterwards
+- 2026-11-10 | Andrew | Ranking: score = alpha * affinity + (1 - alpha) * vibe with `vibe.alpha_by_mode` (release 0.3, vibe 0.15, export 0.5; replaces `songpick.alpha`); the vibe is computed for the best 40 songs by affinity (release: the eligible songs, so eligibility is unchanged); untagged songs get the median vibe | listening still means "back then" in release/export; tag lookups are slow; a missing tag should not decide the rank
+- 2026-11-17 | Andrew | `vibe_clip` and `vibe_mood` are rank-normalized over the scored songs before mixing (was: min-max CLIP, raw mood closeness) | the mood closeness stays in a narrow band (about 0.6-0.9), so with 50/50 weights CLIP decided the order, and min-max on 2-3 tagged songs turned a 0.001 cosine gap into 0 vs 1 (Shiven, PR #9 review)
+- 2026-11-17 | Andrew | Album mood recalibrated on the 133 CUFED event albums + the demo and eval albums (`scripts/calibrate_album_mood.py`): `album_mood_center` {valence 0.03, arousal 0.55}, `album_mood_scale` {valence 1.53, arousal 2.18} (mean and std per album); supersedes the 2026-11-11 values | the travel-only calibration put museum, wedding and sports albums all at arousal ~1 (Shiven, PR #9 review); now event types spread out. Cost: travel albums read calmer (Summer Trip 'energetic' -> 'warm and calm'), accepted by Andrew
+- 2026-11-18 | Andrew | The 2026-11-17 calibration stays after an app test gave Summer Trip and sedona_1 the same shortlist: all three of our albums are photos from one trip (CLIP cos 0.98; CUFED albums are 0.51-0.76 from Summer Trip), and CUFED event albums do get different songs (RESULTS.md). Centering the album CLIP embedding on the mean CUFED album was measured and not adopted | the CLIP term moved little with it (Spearman between our albums 0.96-0.98 -> 0.86-0.96); the mood term carries the album-to-album difference
+- 2026-11-18 | Andrew | **Connect Spotify** sits at the top of the Media panel, above the uploads; the rest of song pick stays in its accordion | connecting reloads the page (Spotify sends the browser back), which dropped photos uploaded before it (found in the PR #9 app test). A no-reload popup flow is possible later but has more moving parts (opener lost across Spotify's pages, popup blockers)
+- 2026-11-18 | Andrew | 12.9: the YouTube opt-in moves above **Suggest songs**; when ticked, Suggest fetches the best `sentiment.max_songs` (6) songs of the tag ranking, reads their mood with the MERT head (the editor's `analyze_song`, so the chosen song's Generate is warm) and re-ranks them; unticked, blocked, or no MERT head: the tag ranking as before | Andrew's call; the audio is the only song mood not guessed from tags, and fetching after the list is shown would need a second button
+- 2026-11-18 | Andrew | Song mood for matching = mean head valence/arousal over the default excerpt, `tanh((raw - song_mood_center) / song_mood_scale)`, calibrated on the DEAM songs the head never trained on (`scripts/calibrate_song_mood.py`); no curve-shape term | the excerpt is what the montage plays; the head's outputs sit in a narrow band, the album-side problem from the PR #9 review; per-song moment-to-moment CCC is about 0.1, too weak for shape
+- 2026-11-18 | Andrew | For songs with audio, the audio mood replaces the tag-lexicon mood (vibe = `w_clip` CLIP tag match + `w_sent` audio mood, rank-normalized over those songs); songs whose fetch fails keep their stage A vibe | the lexicon was a stand-in until audio exists (2026-11-10 decision); one blocked fetch must not sink a song

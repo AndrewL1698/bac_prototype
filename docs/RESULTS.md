@@ -134,6 +134,75 @@ Last updated 2026-11-08 by Keshav (git phase-17-story-order@d1813e9; render code
 
 Takeaways: on a real album a recut renders in about half the time of a cold render. The gain is smaller than on the fixtures because excluding one shot re-solves the whole cut: 36 of the 47 shots stay in it, but 15 of those move to a slot with a different length, so their cache key (in-point and length) changes and they are encoded again.
 
+## Song vibe match, stage A (phase 12.8)
+Album mood calibration (2026-11-17, T4; `scripts/calibrate_album_mood.py`): mean raw CLIP mood-pole score per album, `raw = 100 * (cos(high) - cos(low))`, pooled per asset. Albums: the 133 CUFED event albums (phase 15, `cufed_photos.npz`) plus our 3 (demo Summer Trip, eval sedona_1 and sedona_2). Mood = `tanh((raw - center) / scale)` with center = the mean over the 136 albums and scale = their std.
+
+Config: `album_mood_center {valence 0.03, arousal 0.55}`, `album_mood_scale {valence 1.53, arousal 2.18}` (was `{0.28, -1.53}` / `{1.0, 0.6}`, fit on our 3 travel albums only on 2026-11-11).
+
+| Albums (CUFED event type, or ours) | n | Raw valence | Raw arousal | Valence | Arousal | Mood word |
+|---|---|---|---|---|---|---|
+| Architecture | 3 | -2.19 | -1.37 | -0.90 | -0.71 | melancholic |
+| BeachTrip | 20 | -1.43 | -1.93 | -0.74 | -0.81 | melancholic |
+| Birthday | 12 | +2.22 | +1.92 | +0.89 | +0.56 | upbeat |
+| BusinessActivity | 4 | -0.28 | +1.31 | -0.20 | +0.33 | energetic |
+| CasualFamilyGather | 11 | +0.71 | +0.28 | +0.42 | -0.12 | bright |
+| Christmas | 5 | +0.55 | +0.56 | +0.33 | +0.00 | bright |
+| Cruise | 3 | -1.48 | -1.86 | -0.76 | -0.80 | melancholic |
+| Graduation | 7 | +1.45 | +1.72 | +0.73 | +0.49 | upbeat |
+| GroupActivity | 2 | +2.12 | +4.88 | +0.88 | +0.96 | upbeat |
+| Halloween | 7 | +1.16 | +2.89 | +0.63 | +0.79 | upbeat |
+| Museum | 3 | -0.91 | +0.03 | -0.55 | -0.24 | melancholic |
+| NatureTrip | 3 | -1.33 | -2.79 | -0.71 | -0.91 | melancholic |
+| PersonalArtActivity | 2 | -0.11 | -1.30 | -0.09 | -0.69 | calm |
+| PersonalSports | 4 | -0.36 | +3.18 | -0.25 | +0.84 | intense |
+| Protest | 4 | -1.14 | +1.59 | -0.64 | +0.44 | intense |
+| ReligiousActivity | 3 | +0.36 | +0.43 | +0.21 | -0.05 | bright |
+| Show | 9 | -0.66 | +2.07 | -0.43 | +0.60 | intense |
+| Sports | 4 | +0.04 | +3.77 | +0.00 | +0.90 | energetic |
+| ThemePark | 7 | -0.29 | +1.41 | -0.20 | +0.38 | intense |
+| UrbanTrip | 6 | -1.84 | -0.85 | -0.84 | -0.57 | melancholic |
+| Wedding | 8 | +1.98 | +1.45 | +0.85 | +0.39 | upbeat |
+| Zoo | 6 | -0.14 | -1.43 | -0.11 | -0.72 | calm |
+| Summer Trip (demo) | 1 | +0.44 | -1.15 | +0.26 | -0.65 | warm and calm (was energetic) |
+| sedona_1 (eval) | 1 | +0.82 | -1.67 | +0.48 | -0.77 | warm and calm |
+| sedona_2 (eval) | 1 | -0.44 | -1.77 | -0.30 | -0.79 | melancholic |
+
+- Event types now spread out on arousal: parties, sports and Halloween high, zoo, nature and beach trips low. With the travel-only values (Shiven, PR #9 review), museum, wedding and sports albums all read as arousal ~1.
+- Cost: measured against weddings and parties, every travel album reads calm, so Summer Trip's suggestions lean calmer than before.
+- Limit: the valence poles favour smiling people, so scenery-heavy albums (beach, nature, city, architecture) read "melancholic". This was already true with the old values; candidate fix: valence prompts that do not hinge on people. 12.9 (MERT on the song's audio) replaces the song side of this comparison, not the album side.
+
+Do different albums get different songs? (2026-11-18, T4, throwaway script, current code: rank-normalized terms, new calibration.) Songs: the 119 tags in `tag_mood.tsv` plus common genre tags, each as a one-tag song; vibe = 0.5 CLIP rank + 0.5 mood rank. Compared with the demo Summer Trip album (warm and calm; top 5: calm, mellow, peaceful, chill, chillout), one CUFED album per event type, a few shown:
+
+| Album | CLIP cos to Summer Trip | Mood word | Spearman vs Summer Trip | Same top 10 | Top 5 |
+|---|---|---|---|---|---|
+| sedona_1 (eval) | 0.98 | warm and calm | +0.98 | 8/10 | (same trip as Summer Trip) |
+| sedona_2 (eval) | 0.98 | melancholic | +0.93 | 6/10 | |
+| Wedding | 0.75 | warm and calm | +0.86 | 4/10 | lovesong, chillout, love songs, mellow, peaceful |
+| Birthday | 0.63 | upbeat | -0.20 | 1/10 | danceable, party, upbeat, triumphant, c pop |
+| Sports | 0.51 | energetic | -0.23 | 2/10 | 10s, intense, epic, energetic, exciting |
+| Protest | 0.66 | intense | -0.28 | 1/10 | aggressive, angry, alternative, intense, trap |
+| Museum | 0.70 | melancholic | +0.67 | 1/10 | somber, melancholy, bittersweet, cpop, nostalgic |
+
+- Different events get different songs. Our three eval/demo albums are photos from the same trip (CLIP cos 0.98; CUFED albums are 0.51-0.76 from Summer Trip), so the same shortlist for Summer Trip and sedona_1 is correct. The travel-only calibration told them apart only because its center sat between them.
+- The CLIP term alone barely moves between albums (Spearman 0.96-0.98 across our three). Centering the album embedding on the mean CUFED album lowers that only to 0.86-0.96, so it is not worth the extra moving part; the mood term carries most of the album-to-album difference.
+- Gap: "cpop", "c pop", "chinese" and "mandopop" are not in `tag_mood.tsv` (k-pop is), so songs tagged only with them are ranked by CLIP alone. Added in 12.9 (PR #15).
+
+## Song audio mood, 12.9 (phase 12)
+Song mood calibration (2026-11-26, T4; `scripts/calibrate_song_mood.py`): raw mood = the MERT emotion head's mean (valence, arousal) over a song. Fit on the 232 DEAM songs the head never trained on (174 test clips, 58 full songs); song mood = `tanh((raw - center) / scale)` with center = their mean and scale = their std.
+
+Config: `song_mood_center {valence 0.11, arousal 0.16}`, `song_mood_scale {valence 0.2, arousal 0.25}` (were the neutral placeholders `{0, 0}` / `{1, 1}`).
+
+| Song | Raw valence | Raw arousal | Valence | Arousal | Mood word |
+|---|---|---|---|---|---|
+| DEAM test (mean of 174) | +0.12 | +0.19 | | | |
+| DEAM full (mean of 58) | +0.09 | +0.07 | | | |
+| Calm - Spring Wilderness (demo) | -0.45 | -0.52 | -0.99 | -0.99 | melancholic |
+| Life is a Highway (demo) | +0.72 | +0.71 | +1.00 | +0.98 | upbeat |
+| deam_2019_energetic (eval) | +0.58 | +0.41 | +0.98 | +0.76 | upbeat |
+
+- The head's outputs sit in a narrow band (std 0.2-0.25), so without the calibration every song read as neutral.
+- Limit: DEAM is not chart pop. Our clear-cut songs saturate near +-1, so two upbeat pop songs may land close together; the ranking uses ranks of the match (`vibe._ranks`), which keeps their order. The offline study (12.10 PR) shows how well this separates 40 chart songs.
+
 ## Live vote (phase 11)
 _Runs live at the workshop (Rate tab); `python -m montage.eval.vote --analyze` summarizes the votes._
 
