@@ -441,3 +441,9 @@ Format:
 - Next: `tests/test_app.py` and the e2e full flow on a Colab GPU; then 24.1b (spike: serve `web/dist` at `/`, move the Gradio page to `/simple`, auth cookie for `@gradio/client`).
 - Blockers: none.
 - Heads-up: new Drive folders `gallery/` and `uploads/` (private, blocked from serving). `/generate` and `/recut` gain one output at the end, the montage id (the first 11 are unchanged). New endpoints as above.
+
+## 2026-12-02 13:41 ET | Andrew | phase 24.1a | branch phase-24-gallery
+- Done: a teammate ran the full suite on Colab (L4) for PR #21 at 6d25d5a: 297 passed, 2 failed, 9 skipped (7 API tests without Secrets, 1 needs the MERT head on Drive, 1 timing test on request). All 8 `tests/test_gallery.py` tests passed. Fixed the two test bugs: the e2e full flow read the run id with `.runid`, which matches Gradio's Markdown wrapper and its inner `.prose` div (Playwright strict mode); it now uses `.prose.runid` (bug since 24.0, also on main). `test_keep_upload` checked the path with a hard-coded `/`, which failed on Windows; it now compares `Path` parts.
+- Results: the other failure, `test_songpick_vibe.py::test_tag_lookup_live` (`network` marker), got no tags back from the live MusicBrainz lookup: flaky, unrelated to this PR.
+- Next: rerun `pytest tests/test_e2e_simple_ui.py` on a Colab GPU to confirm the selector, then merge #21.
+- Blockers: none.

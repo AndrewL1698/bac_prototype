@@ -13,6 +13,7 @@ import socket
 import subprocess
 import wave
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -107,7 +108,7 @@ def test_keep_upload(fresh_root, tmp_path):
     a = _files(tmp_path / "in", ["IMG_0001.jpg"])[0]
     os.utime(a, (1_000_000, 1_000_000))
     kept = gallery.keep_upload(a)
-    assert kept.startswith(str(gallery.uploads_dir())) and kept.endswith("/IMG_0001.jpg")
+    assert Path(kept).parent.parent == gallery.uploads_dir() and Path(kept).name == "IMG_0001.jpg"
     assert os.path.getmtime(kept) == 1_000_000  # undated photos are ordered by file time, then by name
     twin = tmp_path / "other" / "copy.jpg"
     twin.parent.mkdir()
