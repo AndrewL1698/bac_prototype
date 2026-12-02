@@ -116,18 +116,19 @@ Two PRs: 24.1a (backend) first, then 24.1b (React).
 This is phase 23 / ROADMAP F5, folded into phase 24 (PLAN Decisions, 2026-12-01). It ships before any React code and is tested with plain pytest.
 
 - **Saved automatically.** A montage is saved after its first successful Generate (the preview), by the shared backend handler. Generate on the Gradio everyday page (`/`, later `/simple`) and in React saves; nothing on `/lab` (Generate there, Compare, Rate) saves.
-- **Store.** One SQLite index per person, `DATA_ROOT/gallery/<user>.sqlite`, written only by the app process (one writer at a time), never committed. One row per montage: id, title, created, updated, brief, song path, media paths, session id, latest run id, exported run id. The row is a pydantic model local to `montage/app/gallery.py`; it is not a pipeline contract, so `Session`, `types.py` and `schemas.md` don't change. Paths come from `montage.paths`.
-- **Uploads kept on Drive.** Before Generate runs, the handler copies uploaded photos, videos and the song to `DATA_ROOT/uploads/<user>/<sha256>.<ext>` (atomic write, skipped if the hash exists) and passes those paths to the pipeline, so the saved `Session` points at files that survive a runtime recycle. Demo media is already on Drive and isn't copied. `uploads/` is never a served path.
+- **Store.** One JSON list per person, `DATA_ROOT/gallery/<user>.json`, rewritten atomically on each change and written only by the app process (one writer at a time), never committed. (Not SQLite: its locking and journal files are unreliable on Colab's Drive mount; PLAN Decisions, 2026-12-02.) One row per montage: id, title, created, updated, brief, song path, media paths, session ids (newest last: Regenerate starts a new session), latest run id, exported run id, length. The row is a pydantic model local to `montage/app/gallery.py`; it is not a pipeline contract, so `Session`, `types.py` and `schemas.md` don't change. Paths come from `montage.paths`.
+- **Uploads kept on Drive.** Before Generate runs, the handler copies uploaded photos, videos and the song to `DATA_ROOT/uploads/<user>/<sha256>/<original name>` (atomic write, file time kept, skipped if the hash exists; the name and file time are kept because ingest orders undated files by file time, then by name) and passes those paths to the pipeline, so the saved `Session` points at files that survive a runtime recycle. Demo media is already on Drive and isn't copied. `uploads/` and `gallery/` are never served paths.
 - **One entry per montage, always the latest cut.** Recut and Regenerate update the same row to the newest run and session. Older runs stay on Drive; there is no version browser.
 - **Title.** Defaults to `<song name> · <date>`; renamable.
 - **Exported.** Export sets the row's exported run. A tile shows "Exported" (and offers Download) only while that equals the latest run, so the badge clears after a new cut.
-- **Delete.** Removes the row, the montage's runs and sessions, and its uploads that no other montage of this user uses. Demo media and the shared content-addressed caches stay.
+- **Delete.** Removes the row, the runs and sessions of all its sessions, and its uploads (including songs it used before a Regenerate) that no other montage of this user uses. Demo media and the shared content-addressed caches stay.
 - **Endpoints** (Gradio named endpoints, so `@gradio/client` can call them):
-  - `list_montages()`: rows newest first, each with title, song name, length, date, exported flag and the first shot's storyboard thumbnail.
+  - `list_montages()`: rows most recently changed first, each with id, title, song name, length, date, exported flag, the first shot's thumbnail (`runs/<run>/cover.jpg`, copied when the cut is saved because storyboard thumbnails live on scratch) and the exported video while the badge shows. Paths are under `runs/`, which the app serves.
   - `open_montage(id)`: loads the session and returns what generate returns (the first 11 outputs unchanged) plus the row's song, brief and title, so the editor opens as after a Generate.
-  - `rename_montage(id, title)`, `delete_montage(id)`.
+  - `rename_montage(id, title)`, `delete_montage(id)`: both return the updated list. These three are `gr.api` endpoints; `open_montage` and `regenerate` are events on the everyday page because they set its session state, which the next `/recut` and `/export` from the same client use.
+  - Generate, Recut and Export keep their contract; generate/recut gain one output at the end: the montage id (`''` on `/lab`).
   - `regenerate(id, song, brief)`: a fresh `pipeline.generate()` with the row's media, the new song and brief (a new song can't be a recut); returns what generate returns and updates the row.
-- **Basic auth.** A gallery lists personal photos to anyone with the share link, so the app launches with Gradio basic auth (`launch(auth=...)`): user `MONTAGE_USER`, password from Colab Secret `MONTAGE_APP_PASSWORD`. It covers every page and endpoint on the server. Without the secret, a `--share` app still runs and still saves montages, but `list_montages` and `open_montage` refuse with a friendly `UserError` ("Set MONTAGE_APP_PASSWORD to see your montages"); on localhost without `--share` they work.
+- **Basic auth.** A gallery lists personal photos to anyone with the share link, so the app launches with Gradio basic auth (`launch(auth=...)`, already there since 24.0): user `MONTAGE_APP_USER` (default `montage`), password from the Colab Secret `APP_PASSWORD`, which the bootstrap exports as `MONTAGE_APP_PASSWORD`. It covers every page and endpoint on the server. Without the secret, a `--share` app still runs and still saves montages, but the gallery endpoints (list, open, rename, delete, regenerate) refuse with a friendly `UserError` ("Set MONTAGE_APP_PASSWORD to see your montages"); on localhost without `--share` they work.
 
 ### 6.2 Stage 24.1b: React dashboard and editor on `@gradio/client`
 
@@ -200,7 +201,7 @@ E2e tests use **Playwright for Python** (`pytest-playwright`) under a new `e2e` 
 - `tests/test_app.py` (API contract) passes unchanged.
 - Manual: Andrew and one teammate run the flow once on a real album on Colab; a screenshot of before/after goes in the PR (not committed).
 
-24.1a (pytest, pipeline stubbed, temp `DATA_ROOT`):
+24.1a (`tests/test_gallery.py`: pytest, pipeline stubbed, temp `DATA_ROOT`, the app launched in-process and driven with `gradio_client`):
 - Generate on `/` (later `/simple`) saves one row with the brief, song and media; uploads are copied to `uploads/<user>/` by hash and the saved `Session` points at the copies; the same file twice is stored once.
 - Nothing on `/lab` saves a row.
 - `open_montage` after clearing the in-memory state (a recycled runtime) returns the first 11 generate outputs; Recut on it works.

@@ -98,7 +98,7 @@ Extension (2 weeks, see ROADMAP.md)
 - [ ] **23. "My montages" gallery** (Track 4; ROADMAP F5): folded into phase 24 as 24.1a (2026-12-01)
 - [ ] **24. Simple everyday UI** (Andrew; ROADMAP F6; `spec/24_simple_ui.md`; Track 4 reviews)
   - [x] 24.0 Gradio cleanup: 3-step flow at `/`, team lab at `/lab`, calmer Print Table look
-  - [ ] 24.1a My montages backend (phase 23): saved montages, uploads kept on Drive, gallery endpoints, basic auth
+  - [x] 24.1a My montages backend (phase 23): saved montages, uploads kept on Drive, gallery endpoints, basic auth (Andrew; PR)
   - [ ] 24.1b React (TypeScript) dashboard + editor on `@gradio/client`, served from the same VM and share link
   - [ ] 24.2 FastAPI + React switch, only on a trigger in spec 24 section 7
 - Dropped in the 2-week re-scope (2026-11-07): 14 temporal emotion, 16 people-aware editing, 19 learned editing preferences, 20 9:16 and variable length, 21 FastAPI + timeline editor (partly back as phase 24, 2026-11-25).
@@ -112,7 +112,6 @@ Extension (2 weeks, see ROADMAP.md)
 | 13a. Beat This! mirror | Keshav | phase-13-beat-this-mirror | 2026-11-05 | PR #4; checkpoint cached on Drive; HF mirror upload pending (needs an HF write token) |
 | 15. Photo-album importance (CUFED; spec 15_cufed.md) | Shiven | phase-15-cufed-eval | 2026-11-10 | Track 2; days 1-3 merged (PR #6); days 4-7 done: photo ranker deployed (CUFED tau 0.305 vs 0.079), PR #10; days 8-10 optional |
 | 12.9 sentiment match from audio (MERT head); then 12.10 "why this song" | Andrew | phase-12-sentiment | 2026-11-18 | Track 1 |
-| 24.1a My montages backend (gallery, uploads on Drive, endpoints, auth) | Andrew | phase-24-gallery | 2026-12-02 | JSON store instead of SQLite (see Decisions when done) |
 
 ## Decisions
 
@@ -170,6 +169,7 @@ Extension (2 weeks, see ROADMAP.md)
 - 2026-12-01 | Andrew | Phase 24.1 redesigned: React owns `/` (dashboard of past montages), `/new` (a card with today's Media panel, the optional brief and Generate; progress in the card, then the editor opens) and `/m/<id>` (editor with a Song and brief panel to switch the song and Regenerate); Gradio's everyday page moves to `/simple`. Phase 23 gallery folded in as 24.1a: saved after the first Generate (not from `/lab`), one entry per montage always on its latest cut, brief/song/media in the gallery row (no `Session` change), uploads copied to `DATA_ROOT/uploads/<user>/` by hash, Gradio basic auth with `MONTAGE_APP_PASSWORD`. Still on `@gradio/client`; FastAPI stays trigger-only | a dashboard is the gallery, and nobody had claimed phase 23; saved montages must reopen after a runtime recycle; a list of personal photos needs a password on a public share link
 - 2026-12-02 | Andrew | Repo renamed to `montage`: only URLs change (Spotify redirect URI, clone URLs); local paths like `/content/bac_prototype` stay | a rename of every path would touch everyone's notebooks for no gain
 - 2026-12-02 | Andrew | 24.0: Gradio multipage (`demo.route("Lab", "/lab", show_in_navbar=False)`; the page bar is hidden by CSS, so `/lab` is reached by its URL). Endpoint names must be unique across pages: `/` keeps `generate`/`recut`/`export`, the lab's copies are `lab_generate`/`lab_recut`/`lab_export`; the lab's runs share a `concurrency_id` with `/`, so one run of each kind at a time as before. Export downloads through a hidden `gr.File` plus a small JS click. The e2e tests drive the real pipeline on fixtures on Colab, not a stub | gradio 6.30's API; a stub would add code and still not run locally (no gradio/torch there)
+- 2026-12-02 | Andrew | 24.1a gallery store is one JSON list per person (`DATA_ROOT/gallery/<user>.json`, atomic rewrite), not SQLite; uploads are kept as `uploads/<user>/<sha256>/<original name>` (not `<sha256>.<ext>`) with their file time; the gallery row keeps every session id (Regenerate starts a new one); auth stays as shipped (`MONTAGE_APP_USER`, default `montage`; Secret `APP_PASSWORD`) and, without a password on a share link, all gallery endpoints refuse, not only list/open | SQLite's locking and journal files are unreliable on Colab's Drive mount and a few rows need no database; ingest orders undated photos by file time, then by name, so hashed names would scramble the story order; delete must find every run and song a montage made; any id-taking endpoint on an open link could be guessed at
 
 ## Setup checklist
 
