@@ -1,0 +1,53 @@
+/* My montages: the pile of finished prints on the table. */
+.dash { padding: 22px 20px 48px; }
+.dash h1 { font-size: 15px; font-weight: 600; margin-bottom: 16px; }
+.dash h1:focus { outline: none; }
+
+.dash-grid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 32px 24px;
+}
+.dash-tile { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.dash-open { display: block; color: inherit; text-decoration: none; border-radius: var(--radius-print); }
+.dash-open:hover { color: inherit; }
+
+.dash-meta { display: flex; gap: 4px; font-size: 13px; color: var(--muted); min-width: 0; }
+.dash-meta span { white-space: nowrap; }
+.dash-when::before { content: "· "; }
+.dash-song { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dash-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-top: -8px; }
+.dash-actions .btn-link { font-size: 13px; padding: 6px 0; }
+
+/* the title being rewritten, on the print's margin in print ink */
+.dash-tile .print input.dash-rename[type="text"] {
+  flex: 1; min-width: 0; padding: 3px 6px; margin: -4px 0; font-size: 13px; font-weight: 600;
+  background: var(--print); color: var(--print-ink); border-color: var(--print-ink); border-radius: 2px;
+}
+.dash-tile .print input.dash-rename[type="text"]:focus { border-color: var(--accent); }
+.dash-rename::selection { color: var(--print-ink); }
+.dash-tile .print .print-caption:empty { display: none; }
+
+.dash-confirm { display: grid; gap: 10px; font-size: 13px; }
+.dash-confirm p { overflow-wrap: anywhere; }
+.dash-confirm .dash-actions { margin-top: 0; gap: 8px; }
+
+/* loading: blank prints, no spinner */
+.dash-ghost { background: var(--input); border-radius: var(--radius-print); padding: 6px 6px 40px; }
+.dash-ghost > div { aspect-ratio: 16 / 9; background: var(--panel); }
+
+/* empty: one large print-shaped frame, dashed, holding the way in */
+.dash-empty {
+  max-width: 560px; aspect-ratio: 16 / 10.5; padding: 24px;
+  display: grid; place-content: center; justify-items: center; gap: 14px; text-align: center;
+  border: 1px dashed var(--line-strong); border-radius: var(--radius-print);
+}
+.dash-empty p { font-size: 13px; color: var(--muted); max-width: 32ch; }
+
+@media (max-width: 480px) {
+  .dash { padding: 18px 14px 40px; }
+  .dash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; }
+  .dash-meta { display: grid; gap: 0; }
+  .dash-when::before { content: none; }
+  .dash-actions { gap: 0 12px; }
+}
+.dash > .error { margin-bottom: 16px; }

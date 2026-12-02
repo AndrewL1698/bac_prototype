@@ -24,6 +24,7 @@ CONTRACT = {
     # Pick a song for me: auto names, pinned here because the React create card calls them
     "/on_sp_connect": ["page_url"], "/on_sp_paste": ["text"],
     "/on_sp_suggest": ["files", "album", "hist_files", "mode", "yt_ok"], "/on_sp_use": ["choice", "yt_ok"],
+    "/sp_suggest_montage": ["montage_id", "hist_files", "mode", "yt_ok"],
     "/lab_generate": ["files", "album", "song_file", "song_choice", "brief", "seed", "target_len", "excerpt_start",
                       "thumbs", "system"],
     "/open_run": ["run_id"],
@@ -112,7 +113,9 @@ def test_app_info(launch, fresh_root, monkeypatch):
     _files(fresh_root / "demo" / "beach", ["IMG_1.jpg"])
     _wav(_files(fresh_root / "demo" / "songs", ["x.txt"])[0].replace("x.txt", "Sunny.wav"))
     info = Client(launch(locked=True), verbose=False).predict(api_name="/app_info")
-    assert info == {"albums": ["beach"], "songs": ["Sunny.wav"], "spotify": False, "locked": True}
+    assert {k: info[k] for k in ("albums", "songs", "spotify", "locked")} == {
+        "albums": ["beach"], "songs": ["Sunny.wav"], "spotify": False, "locked": True}
+    assert ["Best vibe fit", "vibe"] in info["song_modes"] and info["youtube"] is False  # the Gradio page's options
 
 
 def test_cancel_stops_the_run_and_saves_nothing(launch, monkeypatch, tmp_path):
@@ -148,3 +151,24 @@ def test_web_tokens_match_the_gradio_theme():
     for name in ("ground", "panel", "well", "input", "line", "line_strong", "text", "muted", "placeholder", "accent",
                  "accent_hover", "accent_soft", "ink", "print", "print_ink"):
         assert tokens[name.replace("_", "-")] == getattr(theme, name.upper()), name
+
+
+def test_song_suggestions_for_a_saved_montage(launch, monkeypatch, tmp_path):
+    """The React editor's Pick a song for me runs on the montage's own media, which never goes back to the browser."""
+    from gradio_client import Client, handle_file
+
+    from montage.app import gallery, songpick_ui
+    seen = {}
+
+    def suggest(media, hist, sp, mode, progress=None, youtube_ok=False):
+        seen.update(media=media, mode=mode)
+        return [("Song A - Artist", "a")], None, "picked for you"
+    monkeypatch.setattr(songpick_ui, "suggest", suggest)
+    client = Client(launch(), verbose=False)
+    media = [handle_file(p) for p in _files(tmp_path / "up", ["a.jpg", "b.jpg"])]
+    mid = client.predict(media, "", handle_file(_wav(tmp_path / "up" / "s.wav")), "", "", 0, 0, "", False, "full",
+                         api_name="/generate")[-2]
+    radio, note = client.predict(mid, None, "vibe", False, api_name="/sp_suggest_montage")
+    assert seen == {"media": gallery.get(mid).media_paths, "mode": "vibe"} and note == "picked for you"
+    with pytest.raises(Exception, match="no longer exists"):
+        client.predict("nope", None, "vibe", False, api_name="/sp_suggest_montage")

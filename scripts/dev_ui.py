@@ -1,8 +1,8 @@
 """Run the app on a laptop with no GPU, for working on the React app (web/) and the Gradio pages.
 
-The pipeline is stubbed (tests/stub_pipeline.py): Generate takes a few seconds, with progress, and returns a test
-pattern video with flat-colour shots. Montages, uploads and runs persist under ./data/dev (gitignored). Needs the
-pinned gradio and FFmpeg; no PyTorch.
+The pipeline is stubbed (tests/stub_pipeline.py): Generate takes a few seconds, with progress, and returns a slideshow
+of drawn landscapes. Montages, uploads and runs persist under ./data/dev (gitignored). Needs the pinned gradio and
+FFmpeg; no PyTorch.
 
     python scripts/dev_ui.py               # API, /simple and /lab at http://localhost:7860
     cd web && npm run dev                  # the React app at http://localhost:5173 (talks to :7860)
@@ -24,15 +24,13 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def sample_media(data: Path) -> None:
-    """A demo album and a demo song, so the sample links show (silent song, flat-colour photos)."""
-    from PIL import Image
-
-    from stub_pipeline import COLOURS
+    """A demo album and a demo song, so the sample links show (silent song, synthetic landscapes)."""
+    from stub_pipeline import scene
     album = data / "demo" / "sample_album"
     if not album.exists():
         album.mkdir(parents=True)
-        for i, c in enumerate(COLOURS):
-            Image.new("RGB", (640, 360), c).save(album / f"IMG_{i:04d}.jpg")
+        for i in range(12):
+            scene(i, (640, 360)).save(album / f"IMG_{i:04d}.jpg")
     song = data / "demo" / "songs" / "Sample song.wav"
     if not song.exists():
         song.parent.mkdir(parents=True, exist_ok=True)

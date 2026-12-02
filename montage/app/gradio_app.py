@@ -318,10 +318,14 @@ def build_app(locked: bool = False, react: bool = False):
         return gallery.listing()
 
     def app_info() -> dict:
-        """What the React create card offers: demo albums and songs, Spotify sign-in, and whether montages are hidden
-        (a share link without a password)."""
+        """What the React create card offers: demo albums and songs, Spotify sign-in and its options (as on the
+        Gradio page), and whether montages are hidden (a share link without a password)."""
+        from montage.config import get_config
         from montage.songpick import spotify
-        return {"albums": albums, "songs": songs, "spotify": spotify.is_configured(), "locked": locked}
+        sp = get_config().songpick
+        return {"albums": albums, "songs": songs, "spotify": spotify.is_configured(), "locked": locked,
+                "song_modes": [list(m) for m in songpick_ui.MODE_CHOICES], "song_mode": sp.default_mode,
+                "youtube": sp.youtube.enabled}
 
     @friendly
     def on_naive(ui, progress=gr.Progress()):
@@ -426,6 +430,13 @@ def build_app(locked: bool = False, react: bool = False):
         choices, pick, md = songpick_ui.suggest(media_list(files, album), hist or None, sp, mode,
                                                 progress=lambda f, m: progress(f, desc=m), youtube_ok=bool(yt_ok))
         return gr.Radio(choices=choices, value=choices[0][1] if choices else None), pick, md
+
+    @friendly
+    def on_sp_suggest_montage(montage_id, hist_files, sp, mode, yt_ok, progress=gr.Progress()):
+        """Pick a song for me in the React editor: the saved montage's own media (on Drive, never sent back)."""
+        unlocked()
+        m = gallery.get(montage_id)
+        return on_sp_suggest(m.media_paths, "", hist_files, sp, mode, yt_ok, progress)
 
     @friendly
     def on_sp_use(choice, pick, yt_ok, progress=gr.Progress()):
@@ -659,6 +670,9 @@ def build_app(locked: bool = False, react: bool = False):
             c.r_pins, c.r_excluded, c.r_btn = gr.JSON(), gr.JSON(), gr.Button("Recut with")
         c.r_btn.click(on_recut_with, [c.note_box, c.r_pins, c.r_excluded, c.ui], outs, api_name="recut_with",
                       concurrency_id="recut")
+        c.sp_suggest_m = gr.Button("Suggest songs for a montage", visible=False)
+        c.sp_suggest_m.click(on_sp_suggest_montage, [c.m_id, c.sp_hist, c.sp_state, c.sp_mode, c.sp_yt],
+                             [c.sp_choice, c.sp_pick, c.sp_md], api_name="sp_suggest_montage")
         c.sample_media.click(lambda: ("Demo album", albums[0]), None, [c.media_src, c.album])
         c.own_media.click(lambda: "Upload media", None, [c.media_src])
         c.sample_song.click(lambda: ("Demo song", songs[0]), None, [c.song_src, c.song_choice])

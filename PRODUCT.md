@@ -20,12 +20,13 @@ The user directs in words, the music owns the timing, the system does everything
 
 ## Operating Context
 
-Gradio app served from a Colab A100 through a share link, used in a desktop browser. Flow: add media + song (or a demo album/song), write a brief, Generate (about 30 s warm), watch the preview, pin/exclude shots and add notes, Recut, Export 1080p. Live demo use: must work every time.
+Served from a Colab GPU VM through a share link, on desktop browsers and phones, behind an optional app password. Two frontends share one backend and one look: the Gradio app (the everyday page, and the team lab at `/lab`), and, from phase 24.1b, a React app that owns `/` (My montages: every montage made is saved and reopens after a runtime restart), `/new` (the create card) and `/m/<id>` (the editor); the Gradio everyday page then lives at `/simple`. Flow: add media + song (or a demo album/song), optionally write a brief, Generate (about 30 s warm, minutes cold), watch the preview, keep/remove shots and add notes, Recut, Export 1080p; come back later to the dashboard. Live demo use: must work every time.
 
 ## Capabilities and Constraints
 
 - Cuts only in v1: no transitions, filters or text overlays. Clip audio muted; only the song plays.
-- UI is Gradio (pinned 6.30); restyled with a theme and CSS, not a custom frontend. The `/generate`, `/recut`, `/export`, `/naive`, `/load_pair`, `/vote_*` API endpoints and the first 11 outputs of generate/recut are a tested contract.
+- Gradio (pinned 6.30) is the backend and the team lab; the React app (Vite, TypeScript, `@gradio/client`, `web/`) calls the same named endpoints and is off until `app.react_ui` is turned on. The `/generate`, `/recut`, `/export`, `/naive`, `/load_pair`, `/vote_*` API endpoints and the first 11 outputs of generate/recut are a tested contract; outputs are append-only.
+- Long waits are real: a cold Generate or reopening a montage after a runtime restart can take minutes, so every wait shows its stage and progress and can be cancelled.
 - Every learned component has a fallback; the UI must show which ran without alarming non-pros.
 - Public repo: no personal media, songs or secrets in the repo.
 
