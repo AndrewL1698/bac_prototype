@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { signIn } from "./api";
+import { Button, ErrorLine, TextField, Wordmark } from "./components/ui";
 
 /** The app's password (Colab Secret APP_PASSWORD), checked by Gradio's own /login. */
 export default function SignIn({ onDone }: { onDone: () => void }) {
@@ -15,7 +16,7 @@ export default function SignIn({ onDone }: { onDone: () => void }) {
       if (await signIn(String(form.get("username")), String(form.get("password")))) onDone();
       else setError("That username and password don't match.");
     } catch {
-      setError("Can't reach the app. Is it still running?");
+      setError("Can't reach the app. Is the Colab runtime still running?");
     } finally {
       setBusy(false);
     }
@@ -24,20 +25,12 @@ export default function SignIn({ onDone }: { onDone: () => void }) {
   return (
     <main className="signin">
       <form onSubmit={submit} className="panel">
-        <h1>Montage</h1>
+        <Wordmark />
         <p className="muted">Sign in with the username and password set for this app.</p>
-        <label>
-          Username
-          <input name="username" autoComplete="username" defaultValue="montage" required />
-        </label>
-        <label>
-          Password
-          <input name="password" type="password" autoComplete="current-password" required autoFocus />
-        </label>
-        {error && <p role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>
-          {busy ? "Signing in…" : "Sign in"}
-        </button>
+        <TextField label="Username" name="username" autoComplete="username" defaultValue="montage" required />
+        <TextField label="Password" name="password" type="password" autoComplete="current-password" required autoFocus />
+        <ErrorLine message={error} />
+        <Button type="submit" variant="primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
       </form>
     </main>
   );
