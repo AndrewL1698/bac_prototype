@@ -1,4 +1,5 @@
-"""Gradio app: upload media + song + brief -> beat-synced cut; notes/recut, storyboard, under-the-hood, compare.
+"""Gradio app: `/` is the everyday flow (add media, pick a song, Generate, then revise); `/lab` is the full app for the
+team (Advanced, under-the-hood, compare, rate). Spec: docs/spec/24_simple_ui.md.
 
     python -m montage.app.gradio_app --share [--port 7860]
 On Colab start it through the job runner: scripts/run_job.py --name app -- python -m montage.app.gradio_app --share
@@ -11,6 +12,8 @@ import json
 import os
 import threading
 import traceback
+from pathlib import Path
+from types import SimpleNamespace
 
 import gradio as gr
 
@@ -26,6 +29,8 @@ BRIEF_PLACEHOLDER = ("Warm, nostalgic summer recap. Open slow on the beach at su
                      "save the party for the drop, end on the sunset. Skip anything blurry.")
 SHOT_IDLE = "*No shot selected. Click a shot in the timeline above.*"  # theme.py mutes em in the Revise panel
 NO_CHANGES = "No changes yet. Keep or remove shots, or write a note."
+SP_HOWTO = ("Press **Connect Spotify** at the top before adding photos (it reloads this page; read-only: recent "
+            "plays and top songs), then choose how to pick and press **Suggest songs**.")
 
 def status_line(res, edl, st) -> str:
     fb = set(res.fallbacks)
@@ -302,105 +307,270 @@ def build_app():
             return gr.update(), gr.update(), md, gr.update()
         return path, "", md, "Upload song"  # show the Song box the picked song lands in
 
-    with gr.Blocks(title="Montage: AI music video editor", fill_width=True) as demo:
-        ui = gr.State({})
-        albums, songs = demo_albums(), demo_songs()
-        with gr.Row(elem_id="topbar", equal_height=True):
-            gr.Markdown("# Montage\nYou direct, the music sets the timing, the system does the rest.",
-                        elem_id="wordmark")
-            exp_btn = gr.Button("Export 1080p", interactive=False, scale=0, min_width=150)
-        with gr.Row(elem_id="workspace"):
-            with gr.Column(scale=3, min_width=260, elem_classes="ws-panel"):
-                gr.Markdown("Media", elem_classes="panel-title")
-                # Connecting reloads the page (Spotify sends the browser back), so it comes before the uploads
-                sp_state = gr.State({})
-                sp_connect = gr.Button("Connect Spotify (for song suggestions)", size="sm")
-                sp_status = gr.Markdown("")
-                sp_url_in = gr.Textbox(visible=False)
-                sp_url_out = gr.Textbox(visible=False)
-                # the source radios only show when demo media exists; they keep exactly one input live
-                media_src = gr.Radio(["Upload media", "Demo album"], value="Upload media", show_label=False,
-                                     container=False, visible=bool(albums))
-                files = gr.File(label="Photos and videos", file_count="multiple", height=140)
-                album = gr.Dropdown(choices=[""] + albums, value="", label="Demo album", visible=False)
-                song_src = gr.Radio(["Upload song", "Demo song"], value="Upload song", show_label=False,
-                                    container=False, visible=bool(songs))
-                song_file = gr.Audio(label="Song", type="filepath", elem_id="song")
-                song_choice = gr.Dropdown(choices=[""] + songs, value="", label="Demo song", visible=False)
-                sp_pick = gr.State(None)
-                with gr.Accordion("Pick a song for me (Spotify)", open=False):
-                    gr.Markdown("Press **Connect Spotify** at the top before adding photos (it reloads this page; "
-                                "read-only: recent plays and top songs), then choose how to pick and press "
-                                "**Suggest songs**.")
-                    from montage.config import get_config as _cfg
-                    sp_mode = gr.Radio(label="How to pick", choices=songpick_ui.MODE_CHOICES,
-                                       value=_cfg().songpick.default_mode)
-                    sp_hist = gr.File(label="Your Spotify history (data export JSON files)", file_count="multiple",
-                                      file_types=[".json"], visible=_cfg().songpick.default_mode == "export")
-                    sp_yt = gr.Checkbox(label="Fetch the audio of the top suggested songs from YouTube, to match how "
-                                              "they sound (only for songs you're allowed to use)",
-                                        value=_cfg().songpick.youtube.enabled)
-                    sp_suggest = gr.Button("Suggest songs")
-                    sp_choice = gr.Radio(label="Suggested songs", choices=[])
-                    sp_md = gr.Markdown("")
-                    sp_use = gr.Button("Use this song")
-                    with gr.Accordion("Spotify page asked you to paste a code?", open=False):
-                        sp_code = gr.Textbox(label="Code from the Spotify sign-in page")
-                        sp_code_btn = gr.Button("Finish connecting")
-                with gr.Accordion("Advanced", open=False):
-                    seed = gr.Number(label="Seed", value=0, precision=0)
-                    target_len = gr.Number(label="Target length (0 = auto, 45-60)", value=0, precision=0)
-                    excerpt_start = gr.Textbox(label="Excerpt start override (seconds, blank = auto)", value="")
-                    thumbs = gr.Checkbox(label="Let the director see thumbnails", value=False)
-                    system = gr.Dropdown(choices=["full", "naive", "beat_random", "greedy"], value="full", label="System")
-            with gr.Column(scale=6, min_width=420, elem_id="monitor-col"):
-                video = gr.Video(label="Preview", show_label=False, interactive=False, elem_id="monitor")
-                readout = gr.HTML(readout_html(), elem_id="readout")
-                export_file = gr.File(label="1080p export", visible=False)
-            with gr.Column(scale=3, min_width=280, elem_classes="ws-panel"):
-                gr.Markdown("Director", elem_classes="panel-title")
-                brief = gr.Textbox(label="Director's brief", lines=4, placeholder=BRIEF_PLACEHOLDER, elem_id="brief")
-                gen_btn = gr.Button("Generate", variant="primary")
-                note_md = gr.Markdown("Your editor's note about each cut shows up here.", elem_id="editor-note")
-                notes_md = gr.Markdown("(no notes yet)", elem_classes="muted")
-                with gr.Accordion("The plan", open=False):
-                    plan_md = gr.Markdown("")
+    # ---- Phase 24.0: the everyday page `/` (three steps, then the cut) and the team lab `/lab` (today's full app) ----
+    def can_generate(files, album, song_file, song_choice):
+        return gr.update(interactive=bool(media_list(files, album)) and bool(song_file or song_choice))
+
+    def summary_md(files, album, song_file, song_choice, brief):
+        if album:
+            n = sum(1 for p in (paths.data_root() / "demo" / album).iterdir() if p.is_file() and p.name[0] != ".")
+        else:
+            n = len(files or [])
+        brief = (brief or "").strip()
+        about = f'"{brief[:60]}…"' if len(brief) > 60 else f'"{brief}"' if brief else "no brief"
+        return f"{n} photos and videos · {Path(song_choice or song_file or '').stem} · {about}"
+
+    def run_line(ui):
+        return f"run {(ui or {}).get('run_id', '')}"
+
+    def after_cut(files, album, song_file, song_choice, brief, ui):
+        # the steps fold into a one-line summary; the cut and its Revise panel take the page
+        return (summary_md(files, album, song_file, song_choice, brief), gr.update(visible=True),
+                gr.update(visible=False), gr.update(visible=True), run_line(ui))
+
+    @friendly
+    def on_open_run(run_id, ui):
+        from montage.types import RunResult
+        run_id = (run_id or "").strip()
+        p = paths.data_root() / "runs" / run_id / "result.json"
+        if not run_id.replace("_", "").replace("-", "").isalnum() or not p.exists():
+            raise UserError("No run with that id. Copy it from under the video on the main page.")
+        return outputs_for(RunResult.model_validate_json(p.read_text(encoding="utf-8")), ui)
+
+    def pick_links(src):
+        demo_on = src.startswith("Demo")
+        return gr.update(visible=not demo_on), gr.update(visible=demo_on)
+
+    def step(n, title):
+        gr.Markdown(f'<span class="num">{n}</span>{title}', elem_classes="step-title")
+
+    def songpick_panel(c, how_to):
+        with gr.Accordion("Pick a song for me (Spotify)", open=False):
+            gr.Markdown(how_to)
+            from montage.config import get_config as _cfg
+            c.sp_mode = gr.Radio(label="How to pick", choices=songpick_ui.MODE_CHOICES, value=_cfg().songpick.default_mode)
+            c.sp_hist = gr.File(label="Your Spotify history (data export JSON files)", file_count="multiple",
+                                file_types=[".json"], visible=_cfg().songpick.default_mode == "export")
+            c.sp_yt = gr.Checkbox(label="Fetch the audio of the top suggested songs from YouTube, to match how "
+                                        "they sound (only for songs you're allowed to use)",
+                                  value=_cfg().songpick.youtube.enabled)
+            c.sp_suggest = gr.Button("Suggest songs")
+            c.sp_choice = gr.Radio(label="Suggested songs", choices=[])
+            c.sp_md = gr.Markdown("")
+            c.sp_use = gr.Button("Use this song")
+            with gr.Accordion("Spotify page asked you to paste a code?", open=False):
+                c.sp_code = gr.Textbox(label="Code from the Spotify sign-in page")
+                c.sp_code_btn = gr.Button("Finish connecting")
+
+    def advanced_panel(c):
+        c.seed = gr.Number(label="Seed", value=0, precision=0)
+        c.target_len = gr.Number(label="Target length (0 = auto, 45-60)", value=0, precision=0)
+        c.excerpt_start = gr.Textbox(label="Excerpt start override (seconds, blank = auto)", value="")
+        c.thumbs = gr.Checkbox(label="Let the director see thumbnails", value=False)
+        c.system = gr.Dropdown(choices=["full", "naive", "beat_random", "greedy"], value="full", label="System")
+
+    def monitor(c):
+        c.video = gr.Video(label="Preview", show_label=False, interactive=False, elem_id="monitor")
+        c.readout = gr.HTML(readout_html(), elem_id="readout")
+
+    def director_notes(c):
+        c.note_md = gr.Markdown("Your editor's note about each cut shows up here.", elem_id="editor-note")
+        c.notes_md = gr.Markdown("(no notes yet)", elem_classes="muted")
+        with gr.Accordion("The plan", open=False):
+            c.plan_md = gr.Markdown("")
+
+    def revise_panel(c, visible=True):
         # the whole revise loop in one panel, in task order: pick a shot, keep/remove it, note, recut
-        with gr.Column(elem_id="timeline", elem_classes="ws-panel"):
+        with gr.Column(elem_id="timeline", elem_classes="ws-panel", visible=visible) as c.revise:
             gr.Markdown('Revise<span class="hint">pick a shot, keep or remove it, add a note, then recut</span>',
                         elem_classes="panel-title")
-            gallery = gr.Gallery(label="Storyboard", show_label=False, rows=1, height=114, object_fit="cover",
-                                 allow_preview=False, buttons=[], elem_id="strip")
+            c.gallery = gr.Gallery(label="Storyboard", show_label=False, rows=1, height=114, object_fit="cover",
+                                   allow_preview=False, buttons=[], elem_id="strip")
             with gr.Row(elem_id="revise"):
                 with gr.Column(scale=4, min_width=280):
                     gr.Markdown("Selected shot", elem_classes="signpost")
                     with gr.Row():
-                        shot_img = gr.Image(type="filepath", interactive=False, show_label=False, buttons=[],
-                                            elem_id="shot-card", scale=1, min_width=140)
+                        c.shot_img = gr.Image(type="filepath", interactive=False, show_label=False, buttons=[],
+                                              elem_id="shot-card", scale=1, min_width=140)
                         with gr.Column(scale=1, min_width=140):
-                            shot_md = gr.Markdown(SHOT_IDLE, elem_id="shot-why")
+                            c.shot_md = gr.Markdown(SHOT_IDLE, elem_id="shot-why")
                             with gr.Row():
-                                pin_btn = gr.Button("Keep", size="sm", interactive=False, min_width=90)
-                                excl_btn = gr.Button("Remove", size="sm", interactive=False, min_width=90)
+                                c.pin_btn = gr.Button("Keep", size="sm", interactive=False, min_width=90)
+                                c.excl_btn = gr.Button("Remove", size="sm", interactive=False, min_width=90)
                 with gr.Column(scale=4, min_width=240):
-                    note_box = gr.Textbox(label="Note for the editor", lines=4, elem_id="note-box",
-                                          placeholder="slower at the start, more of the beach…")
+                    c.note_box = gr.Textbox(label="Note for the editor", lines=4, elem_id="note-box",
+                                            placeholder="slower at the start, more of the beach…")
                 with gr.Column(scale=3, min_width=220):
                     gr.Markdown("Changes", elem_classes="signpost")
                     # Recut first: its label carries the count, so it stays above the fold however long the list gets
-                    recut_btn = gr.Button("Recut", variant="primary", interactive=False)
-                    changes_out = gr.HTML(changes_html({}), elem_id="changes")
-                    restore_btn = gr.Button("Put back removed shots", size="sm", interactive=False)
+                    c.recut_btn = gr.Button("Recut", variant="primary", interactive=False)
+                    c.changes_out = gr.HTML(changes_html({}), elem_id="changes")
+                    c.restore_btn = gr.Button("Put back removed shots", size="sm", interactive=False)
+
+    def under_the_hood(c):
+        c.curves = gr.Image(label="Music curves and cuts", type="filepath")
+        c.costs = gr.Image(label="Per-shot score components", type="filepath")
+        c.timings = gr.Dataframe(headers=["stage", "seconds"], label="Stage timings")
+        with gr.Accordion("Director's plan (JSON)", open=False):
+            c.plan_json = gr.Code(language="json")
+
+    def wire(c, api=""):
+        """Events both pages share. `api` prefixes the endpoint names: they must be unique across pages, and the
+        everyday page keeps the contract names (generate, recut, export)."""
+        # first 11 outputs are the /generate and /recut API contract (tests/test_app.py indexes them); append only
+        outs = [c.video, c.status, c.note_md, c.plan_md, c.plan_json, c.gallery, c.curves, c.costs, c.timings,
+                c.notes_md, c.ui, c.recut_btn, c.exp_btn, c.naive_btn, c.pin_btn, c.excl_btn, c.shot_md, c.readout,
+                c.gen_btn, c.shot_img, c.changes_out, c.note_box, c.restore_btn]
+        revise_outs = [c.changes_out, c.ui, c.gallery, c.pin_btn, c.excl_btn, c.recut_btn, c.restore_btn]
+        c.media_src.change(pick_source, [c.media_src], [c.files, c.album])
+        c.song_src.change(pick_source, [c.song_src], [c.song_file, c.song_choice])
+        # Drop ?spotify_code=&state= from the address bar once read: a refresh would retry a used-up code.
+        demo.load(on_sp_load, [c.sp_state], [c.sp_state, c.sp_status]).then(
+            None, None, None, js="() => { history.replaceState(null, '', location.pathname); }")
+        c.sp_connect.click(on_sp_connect, [c.sp_url_in], [c.sp_url_out, c.sp_status],
+                           js="(u) => window.location.href.split('?')[0].split('#')[0]"
+                           ).success(None, [c.sp_url_out], None, js="(u) => { if (u) { window.location.href = u; } }")
+        c.sp_code_btn.click(on_sp_paste, [c.sp_code], [c.sp_state, c.sp_status])
+        c.sp_mode.change(lambda m: gr.update(visible=m == "export"), [c.sp_mode], [c.sp_hist])
+        c.sp_suggest.click(on_sp_suggest, [c.files, c.album, c.sp_hist, c.sp_state, c.sp_mode, c.sp_yt],
+                           [c.sp_choice, c.sp_pick, c.sp_md])
+        c.sp_use.click(on_sp_use, [c.sp_choice, c.sp_pick, c.sp_yt], [c.song_file, c.song_choice, c.sp_md, c.song_src])
+        # one pipeline run of each kind at a time across both pages (concurrency_id), as with one page before
+        gen = c.gen_btn.click(on_generate, [c.files, c.album, c.song_file, c.song_choice, c.brief, c.seed, c.target_len,
+                                            c.excerpt_start, c.thumbs, c.system, c.ui], outs,
+                              api_name=api + "generate", show_progress_on=c.video, concurrency_id="generate")
+        # progress shows on the monitor only, not on every output panel (export's own output starts hidden)
+        rec = c.recut_btn.click(on_recut, [c.note_box, c.ui], outs, api_name=api + "recut", show_progress_on=c.video,
+                                concurrency_id="recut")
+        exp = c.exp_btn.click(on_export, [c.ui], [c.export_file], api_name=api + "export", show_progress_on=c.video,
+                              concurrency_id="export")
+        c.gallery.select(on_select, [c.ui], [c.shot_md, c.ui, c.pin_btn, c.excl_btn, c.shot_img])
+        c.pin_btn.click(toggle("pins"), [c.ui], revise_outs)
+        c.excl_btn.click(toggle("excluded"), [c.ui], revise_outs)
+        c.restore_btn.click(put_back_all, [c.ui], revise_outs)
+        return outs, gen, rec, exp
+
+    def page_state(c):
+        c.ui, c.sp_state, c.sp_pick = gr.State({}), gr.State({}), gr.State(None)
+        c.sp_url_in, c.sp_url_out = gr.Textbox(visible=False), gr.Textbox(visible=False)
+
+    albums, songs = demo_albums(), demo_songs()
+    with gr.Blocks(title="Montage: AI music video editor", fill_width=True) as demo:
+        c = SimpleNamespace()
+        page_state(c)
+        with gr.Column(elem_id="home-head"):
+            gr.Markdown("# Montage\nYou direct, the music sets the timing, the system does the rest.", elem_id="wordmark")
+        with gr.Row(visible=False, elem_id="summary", equal_height=True) as c.summary_row:
+            c.summary = gr.Markdown("")
+            c.edit_btn = gr.Button("Edit", elem_classes="link", scale=0, min_width=60)
+        with gr.Column(elem_id="steps") as c.steps:
+            # Connecting reloads the page (Spotify sends the browser back), so it comes before step 1
+            with gr.Row(elem_id="connect", equal_height=True):
+                c.sp_connect = gr.Button("Connect Spotify (for song suggestions)", size="sm", scale=0, min_width=260)
+                gr.Markdown("Have Spotify? Connect first: it reloads this page.", elem_classes="muted")
+            c.sp_status = gr.Markdown("")
+            step(1, "Add photos and videos")
+            c.files = gr.File(label="Photos and videos", file_count="multiple", height=140, elem_id="media")
+            c.album = gr.Dropdown(choices=[""] + albums, value="", label="Demo album", visible=False)
+            with gr.Row(visible=bool(albums)):
+                c.sample_media = gr.Button("Try with sample photos", elem_classes="link", scale=0, min_width=60)
+                c.own_media = gr.Button("Use my own photos", elem_classes="link", visible=False, scale=0,
+                                        min_width=60)
+            step(2, "Pick a song")
+            c.song_file = gr.Audio(label="Song", type="filepath", elem_id="song")
+            c.song_choice = gr.Dropdown(choices=[""] + songs, value="", label="Demo song", visible=False)
+            with gr.Row(visible=bool(songs)):
+                c.sample_song = gr.Button("Use a sample song", elem_classes="link", scale=0, min_width=60)
+                c.own_song = gr.Button("Use my own song", elem_classes="link", visible=False, scale=0, min_width=60)
+            songpick_panel(c, SP_HOWTO)
+            step(3, "Director's brief (optional)")
+            c.brief = gr.Textbox(label="Director's brief", show_label=False, lines=3, placeholder=BRIEF_PLACEHOLDER,
+                                 elem_id="brief")
+            c.gen_btn = gr.Button("Generate", variant="primary", interactive=False, elem_id="generate")
+        with gr.Row(visible=False, elem_id="result") as c.result:
+            with gr.Column(scale=8, min_width=320, elem_id="monitor-col"):
+                monitor(c)
+                with gr.Row(elem_id="export-row", equal_height=True):
+                    c.run_md = gr.Markdown("", elem_classes="runid")
+                    c.exp_btn = gr.Button("Export 1080p", interactive=False, scale=0, min_width=150)
+            with gr.Column(scale=4, min_width=260, elem_classes="ws-panel"):
+                gr.Markdown("Director", elem_classes="panel-title")
+                director_notes(c)
+        revise_panel(c, visible=False)
+        # still endpoint inputs or outputs (the /generate contract), so they exist here, hidden, with defaults
+        with gr.Column(visible=False):
+            c.media_src = gr.Radio(["Upload media", "Demo album"], value="Upload media")
+            c.song_src = gr.Radio(["Upload song", "Demo song"], value="Upload song")
+            advanced_panel(c)
+            c.status = gr.Markdown("")
+            under_the_hood(c)
+            c.naive_btn = gr.Button("Render naive cut", interactive=False)
+            c.export_file = gr.File(label="1080p export")
+
+        outs, gen, rec, exp = wire(c)
+        c.sample_media.click(lambda: ("Demo album", albums[0]), None, [c.media_src, c.album])
+        c.own_media.click(lambda: "Upload media", None, [c.media_src])
+        c.sample_song.click(lambda: ("Demo song", songs[0]), None, [c.song_src, c.song_choice])
+        c.own_song.click(lambda: "Upload song", None, [c.song_src])
+        c.media_src.change(pick_links, [c.media_src], [c.sample_media, c.own_media])
+        c.song_src.change(pick_links, [c.song_src], [c.sample_song, c.own_song])
+        for box in (c.files, c.album, c.song_file, c.song_choice):
+            box.change(can_generate, [c.files, c.album, c.song_file, c.song_choice], [c.gen_btn])
+        # show the monitor at once, so the first Generate's progress has somewhere to appear
+        c.gen_btn.click(lambda: gr.update(visible=True), None, [c.result], queue=False, api_visibility="private")
+        gen.success(after_cut, [c.files, c.album, c.song_file, c.song_choice, c.brief, c.ui],
+                    [c.summary, c.summary_row, c.steps, c.revise, c.run_md])
+        gen.failure(lambda ui: gr.update(visible=bool((ui or {}).get("run_id"))), [c.ui], [c.result])
+        rec.success(run_line, [c.ui], [c.run_md])
+        c.edit_btn.click(lambda: gr.update(visible=True), None, [c.steps])
+        # Export renders the 1080p file, then the browser downloads it (no file box)
+        exp.success(None, [c.export_file], None, js="""(f) => { if (f && f.url) { const a = document.createElement('a');
+            a.href = f.url; a.download = f.orig_name || 'montage.mp4'; document.body.appendChild(a); a.click();
+            a.remove(); } }""")
+
+    with demo.route("Lab", "/lab", show_in_navbar=False):
+        c = SimpleNamespace()
+        page_state(c)
+        with gr.Row(elem_id="topbar", equal_height=True):
+            gr.Markdown("# Montage lab\nThe full app for the team: Advanced, Under the hood, Compare, Rate.",
+                        elem_id="wordmark")
+            # a run made on / (its id is under the video there) reopens here with its storyboard and Revise
+            c.run_in = gr.Textbox(placeholder="Run id", show_label=False, container=False, scale=0, min_width=240)
+            c.open_btn = gr.Button("Open", scale=0, min_width=80)
+            c.exp_btn = gr.Button("Export 1080p", interactive=False, scale=0, min_width=150)
+        with gr.Row(elem_id="workspace"):
+            with gr.Column(scale=3, min_width=260, elem_classes="ws-panel"):
+                gr.Markdown("Media", elem_classes="panel-title")
+                # Connecting reloads the page (Spotify sends the browser back), so it comes before the uploads
+                c.sp_connect = gr.Button("Connect Spotify (for song suggestions)", size="sm")
+                c.sp_status = gr.Markdown("")
+                # the source radios only show when demo media exists; they keep exactly one input live
+                c.media_src = gr.Radio(["Upload media", "Demo album"], value="Upload media", show_label=False,
+                                       container=False, visible=bool(albums))
+                c.files = gr.File(label="Photos and videos", file_count="multiple", height=140)
+                c.album = gr.Dropdown(choices=[""] + albums, value="", label="Demo album", visible=False)
+                c.song_src = gr.Radio(["Upload song", "Demo song"], value="Upload song", show_label=False,
+                                      container=False, visible=bool(songs))
+                c.song_file = gr.Audio(label="Song", type="filepath", elem_id="song")
+                c.song_choice = gr.Dropdown(choices=[""] + songs, value="", label="Demo song", visible=False)
+                songpick_panel(c, SP_HOWTO)
+                with gr.Accordion("Advanced", open=False):
+                    advanced_panel(c)
+            with gr.Column(scale=6, min_width=420, elem_id="monitor-col"):
+                monitor(c)
+                c.export_file = gr.File(label="1080p export", visible=False)
+            with gr.Column(scale=3, min_width=280, elem_classes="ws-panel"):
+                gr.Markdown("Director", elem_classes="panel-title")
+                c.brief = gr.Textbox(label="Director's brief", lines=4, placeholder=BRIEF_PLACEHOLDER, elem_id="brief")
+                c.gen_btn = gr.Button("Generate", variant="primary")
+                director_notes(c)
+        revise_panel(c)
         with gr.Accordion("Lab", open=False, elem_id="lab"):
-            status = gr.Markdown("")
+            c.status = gr.Markdown("")
             with gr.Tab("Under the hood"):
-                curves = gr.Image(label="Music curves and cuts", type="filepath")
-                costs = gr.Image(label="Per-shot score components", type="filepath")
-                timings = gr.Dataframe(headers=["stage", "seconds"], label="Stage timings")
-                with gr.Accordion("Director's plan (JSON)", open=False):
-                    plan_json = gr.Code(language="json")
+                under_the_hood(c)
             with gr.Tab("Compare"):
-                naive_btn = gr.Button("Render naive cut", interactive=False)
+                c.naive_btn = gr.Button("Render naive cut", interactive=False)
                 with gr.Row():
                     naive_video = gr.Video(label="Naive cut (random shots, fixed 2 s cuts)")
                     cur_video = gr.Video(label="Current cut")
@@ -419,33 +589,9 @@ def build_app():
                     right_btn = gr.Button("Right better")
                 vote_md = gr.Markdown("")
 
-        # first 11 outputs are the /generate and /recut API contract (tests/test_app.py indexes them); append only
-        need_cut = [recut_btn, exp_btn, naive_btn]
-        outs = [video, status, note_md, plan_md, plan_json, gallery, curves, costs, timings, notes_md, ui,
-                *need_cut, pin_btn, excl_btn, shot_md, readout, gen_btn, shot_img, changes_out, note_box, restore_btn]
-        revise_outs = [changes_out, ui, gallery, pin_btn, excl_btn, recut_btn, restore_btn]
-        media_src.change(pick_source, [media_src], [files, album])
-        song_src.change(pick_source, [song_src], [song_file, song_choice])
-        # Drop ?spotify_code=&state= from the address bar once read: a refresh would retry a used-up code.
-        demo.load(on_sp_load, [sp_state], [sp_state, sp_status]).then(
-            None, None, None, js="() => { history.replaceState(null, '', location.pathname); }")
-        sp_connect.click(on_sp_connect, [sp_url_in], [sp_url_out, sp_status],
-                         js="(u) => window.location.href.split('?')[0].split('#')[0]"
-                         ).success(None, [sp_url_out], None, js="(u) => { if (u) { window.location.href = u; } }")
-        sp_code_btn.click(on_sp_paste, [sp_code], [sp_state, sp_status])
-        sp_mode.change(lambda m: gr.update(visible=m == "export"), [sp_mode], [sp_hist])
-        sp_suggest.click(on_sp_suggest, [files, album, sp_hist, sp_state, sp_mode, sp_yt], [sp_choice, sp_pick, sp_md])
-        sp_use.click(on_sp_use, [sp_choice, sp_pick, sp_yt], [song_file, song_choice, sp_md, song_src])
-        gen_btn.click(on_generate, [files, album, song_file, song_choice, brief, seed, target_len, excerpt_start,
-                                    thumbs, system, ui], outs, api_name="generate", show_progress_on=video)
-        # progress shows on the monitor only, not on every output panel (export's own output starts hidden)
-        recut_btn.click(on_recut, [note_box, ui], outs, api_name="recut", show_progress_on=video)
-        exp_btn.click(on_export, [ui], [export_file], api_name="export", show_progress_on=video)
-        naive_btn.click(on_naive, [ui], [naive_video, cur_video], api_name="naive", show_progress_on=naive_video)
-        gallery.select(on_select, [ui], [shot_md, ui, pin_btn, excl_btn, shot_img])
-        pin_btn.click(toggle("pins"), [ui], revise_outs)
-        excl_btn.click(toggle("excluded"), [ui], revise_outs)
-        restore_btn.click(put_back_all, [ui], revise_outs)
+        outs, *_ = wire(c, api="lab_")
+        c.open_btn.click(on_open_run, [c.run_in, c.ui], outs, api_name="open_run", show_progress_on=c.video)
+        c.naive_btn.click(on_naive, [c.ui], [naive_video, cur_video], api_name="naive", show_progress_on=naive_video)
         load_pair.click(on_load_pair, [rate_state], [left_video, right_video, vote_md, rate_state], api_name="load_pair")
         for btn, choice in ((left_btn, "left"), (tie_btn, "tie"), (right_btn, "right")):
             btn.click(vote_handler(choice), [rater, rate_state], [vote_md, rate_state], api_name=f"vote_{choice}")

@@ -55,6 +55,7 @@ button:focus-visible, [role="radio"]:focus-visible, input:focus-visible, textare
 #topbar {{ align-items: center; padding: 8px 0; margin-bottom: 4px; border-bottom: 1px solid {LINE}; }}
 @media (max-width: 480px) {{ #topbar {{ flex-direction: column; align-items: flex-start !important; }} }}
 footer {{ display: none !important; }}  /* Gradio's footer brings an off-palette logo */
+.nav-holder {{ display: none !important; }}  /* the page bar: /lab is for the team, reached by its URL */
 #wordmark h1 {{ font-size: 19px; font-weight: 600; letter-spacing: -0.015em; margin: 0 0 2px; }}
 #wordmark p {{ margin: 0; font-size: 13px; color: {MUTED}; }}
 
@@ -145,4 +146,30 @@ button.primary:disabled, button.secondary:disabled {{ background: {INPUT}; color
 #changes .idle {{ color: {MUTED}; }}
 #changes ul {{ margin: 0 0 8px; padding-left: 16px; }}
 #changes li::marker {{ color: {ACCENT}; }}
+
+/* everyday page (/): three steps, then the cut. Space and a step number separate the steps, not boxes.
+   contrast checked: MUTED on GROUND 7.2:1 (links, hints), ACCENT on GROUND 3.7:1 (step numbers: large bold text) */
+#steps, #summary, #home-head {{ max-width: 760px; width: 100%; margin: 0 auto; }}
+#steps {{ gap: 10px !important; padding-top: 4px; }}
+#steps .block, #steps .form {{ background: transparent !important; border: 0 !important; box-shadow: none !important; }}
+#steps .block:has(.upload-container) {{ border: 1px dashed {LINE_STRONG} !important; background: {INPUT} !important; }}
+#steps #brief {{ padding: 0 !important; }}
+.step-title {{ margin-top: 14px !important; }}
+.step-title p {{ margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }}
+.step-title .num {{ color: {ACCENT}; font-weight: 800; font-variant-numeric: tabular-nums; margin-right: 12px; }}
+#connect {{ align-items: center; gap: 14px; }}
+#connect .muted p {{ margin: 0; font-size: 13px; }}
+/* secondary actions read as text links, so the one filled button is the next step */
+button.link {{ background: none !important; border: 0 !important; box-shadow: none !important; padding: 2px 0 !important;
+  color: {MUTED} !important; font-weight: 500; text-decoration: underline; text-underline-offset: 3px;
+  min-width: max-content !important; white-space: nowrap; }}
+button.link:hover {{ color: {TEXT} !important; }}
+#generate {{ margin-top: 8px; font-size: 16px; padding: 12px 28px; }}
+#summary {{ align-items: center; padding: 6px 0 10px; border-bottom: 1px solid {LINE}; }}
+#summary p {{ margin: 0; font-size: 14px; color: {MUTED}; }}
+#result {{ margin-top: 12px; }}
+#export-row {{ align-items: center; padding-top: 10px; }}
+.runid p {{ margin: 0; font-size: 11px; color: {MUTED}; font-variant-numeric: tabular-nums; }}
+@media (max-width: 480px) {{ .gradio-container {{ padding: 0 10px 20px !important; }}
+  .step-title p {{ font-size: 18px; }} #connect {{ flex-direction: column; align-items: flex-start !important; }} }}
 """
