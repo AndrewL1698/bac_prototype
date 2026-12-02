@@ -118,7 +118,8 @@ def test_everyday_flow(app_url, fixtures, page):
         page.get_by_role("button", name="Export 1080p").click()
     assert dl.value.suggested_filename.endswith(".mp4")
 
-    run_id = page.locator(".runid").inner_text().removeprefix("run ").strip()
+    # Gradio puts elem_classes on the Markdown wrapper and on its inner .prose div: pick the inner one
+    run_id = page.locator(".prose.runid").inner_text().removeprefix("run ").strip()
     page.goto(app_url + "/lab")
     page.get_by_placeholder("Run id").fill(run_id)
     page.get_by_role("button", name="Open").click()

@@ -434,3 +434,21 @@ Format:
 - Done: no GPU anywhere, so the GPU-free parts of the checks ran locally against Gradio 6.30. API contract: every endpoint `tests/test_app.py` uses (`generate`, `recut`, `export`, `naive`, `load_pair`, `vote_*`) has the same inputs and the same outputs (first 11 for generate/recut) as on main, compared from both apps' configs. `test_app.py`'s rate-tab and password checks, run as a script against a launched branch app: pass. `tests/test_e2e_simple_ui.py` + hygiene: 6 passed, 1 skipped (the full browser flow needs the pipeline on a GPU; Andrew ran that flow by hand on a T4).
 - Next: merge #19; the GPU-only tests (`test_app.py` generate/recut and too-few-files, the e2e full flow, full `pytest -q` on Colab) on the next GPU session.
 - Blockers: Colab GPU quota.
+
+## 2026-12-02 13:11 ET | Andrew | phase 24.1a | branch phase-24-gallery
+- Done: 24.1a My montages backend (spec 24 section 6.1). New `montage/app/gallery.py`: a JSON list per person at `DATA_ROOT/gallery/<user>.json` (not SQLite: unreliable on the Drive mount). Generate on `/` copies uploads to `DATA_ROOT/uploads/<user>/<sha256>/<original name>` (name and file time kept for story order) and saves the montage; Recut, Regenerate and Export update the same entry; `/lab` never saves. Endpoints `list_montages`, `rename_montage`, `delete_montage` (`gr.api`), `open_montage`, `regenerate` (events on `/` that set its session state). A cover thumbnail is copied to `runs/<run>/cover.jpg`. On a share link without `APP_PASSWORD` montages are saved but every gallery endpoint refuses. Spec 24, PLAN Decisions, CLAUDE.md, README updated.
+- Results: `tests/test_gallery.py` 8 passed locally against gradio 6.30 + FFmpeg (pipeline stubbed: save, uploads copied once, lab doesn't save, open after a recycle then Recut/Export, regenerate, rename, delete keeps shared uploads and demo media, locked link, password). Local `pytest -q -m "not gpu and not media and not api and not e2e"` green (`test_job_stop` deselected: fails on main on macOS).
+- Next: `tests/test_app.py` and the e2e full flow on a Colab GPU; then 24.1b (spike: serve `web/dist` at `/`, move the Gradio page to `/simple`, auth cookie for `@gradio/client`).
+- Blockers: none.
+- Heads-up: new Drive folders `gallery/` and `uploads/` (private, blocked from serving). `/generate` and `/recut` gain one output at the end, the montage id (the first 11 are unchanged). New endpoints as above.
+
+## 2026-12-02 13:41 ET | Andrew | phase 24.1a | branch phase-24-gallery
+- Done: a teammate ran the full suite on Colab (L4) for PR #21 at 6d25d5a: 297 passed, 2 failed, 9 skipped (7 API tests without Secrets, 1 needs the MERT head on Drive, 1 timing test on request). All 8 `tests/test_gallery.py` tests passed. Fixed the two test bugs: the e2e full flow read the run id with `.runid`, which matches Gradio's Markdown wrapper and its inner `.prose` div (Playwright strict mode); it now uses `.prose.runid` (bug since 24.0, also on main). `test_keep_upload` checked the path with a hard-coded `/`, which failed on Windows; it now compares `Path` parts.
+- Results: the other failure, `test_songpick_vibe.py::test_tag_lookup_live` (`network` marker), got no tags back from the live MusicBrainz lookup: flaky, unrelated to this PR.
+- Next: rerun `pytest tests/test_e2e_simple_ui.py` on a Colab GPU to confirm the selector, then merge #21.
+- Blockers: none.
+
+## 2026-12-02 14:25 ET | Andrew | phase 24.1a | branch phase-24-gallery
+- Done: checked the e2e selector fix on a Colab CPU runtime (2 cores, no GPU) at e2bb4c9. A one-off check (VM only, not committed) launched the app with the pipeline stubbed and clicked Generate in Chromium: `.runid` matches 2 elements (the old failure), `.prose.runid` reads the run id; 1 passed in 25 s. `tests/test_e2e_simple_ui.py` with its GPU skip turned off for the run: 4 passed; the full flow timed out (the first Generate on the real pipeline takes over 10 minutes on 2 CPU cores).
+- Next: Keshav reviews #21, then merge. The full browser flow still wants one GPU run at some point (any later e2e run on a GPU covers it).
+- Blockers: none.
