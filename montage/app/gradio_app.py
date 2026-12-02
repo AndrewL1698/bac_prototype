@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import gradio as gr
 
 from montage import paths
+from montage.app import gallery
 from montage.app.demo_mode import demo_albums, demo_songs  # noqa: F401  (also re-exported for callers)
 from montage.app.theme import CSS, THEME
 from montage.features.clip_encoder import get_clip
@@ -29,6 +30,8 @@ BRIEF_PLACEHOLDER = ("Warm, nostalgic summer recap. Open slow on the beach at su
                      "save the party for the drop, end on the sunset. Skip anything blurry.")
 SHOT_IDLE = "*No shot selected. Click a shot in the timeline above.*"  # theme.py mutes em in the Revise panel
 NO_CHANGES = "No changes yet. Keep or remove shots, or write a note."
+LOCKED = ("Your montages are hidden while this app has no password: add the Colab Secret APP_PASSWORD "
+          "(MONTAGE_APP_PASSWORD) and restart the app.")
 SP_HOWTO = ("Press **Connect Spotify** at the top before adding photos (it reloads this page; read-only: recent "
             "plays and top songs), then choose how to pick and press **Suggest songs**.")
 
@@ -73,7 +76,8 @@ def plan_markdown(plan, profile=None) -> str:
     return "\n\n".join(lines)
 
 
-def build_app():
+def build_app(locked: bool = False):
+    """locked: the app is on a public share link without a password, so the gallery endpoints refuse."""
     from montage import pipeline
     from montage.app.storyboard import gallery_items
     from montage.music.profile import mmss
@@ -105,7 +109,13 @@ def build_app():
                 readout_html(f"{st.music.tempo:.0f}", len(edl.shots), mmss(edl.shots[-1].end) if edl.shots else "-:--",
                              "Claude" if edl.plan.source == "llm" else "Built-in", idle=False),
                 gr.update(variant="secondary"),  # once a cut exists, Recut is the primary action
-                None, changes_html(ui), "", restore_update(ui))  # shot frame, Changes, note box (sent), put-back
+                None, changes_html(ui), "", restore_update(ui),  # shot frame, Changes, note box (sent), put-back
+                ui.get("montage_id", ""))
+
+    def outputs_for_run(run_id, ui):
+        from montage.types import RunResult
+        p = paths.data_root() / "runs" / run_id / "result.json"
+        return outputs_for(RunResult.model_validate_json(p.read_text(encoding="utf-8")), ui)
 
     def marked(ui):
         # caption = "0:04 a002" (+ " · kept" / " · out"): the timecode always fits; theme.py keys marks off the suffix
@@ -160,26 +170,37 @@ def build_app():
         return [str(paths.data_root() / "demo" / album)] if album else [f if isinstance(f, str) else f.name
                                                                          for f in (files or [])]
 
-    @friendly
-    def on_generate(files, album, song_file, song_choice, brief, seed, target_len, excerpt_start, thumbs, system, ui,
-                    progress=gr.Progress()):
-        from montage import config
-        media = media_list(files, album)
-        song = str(paths.data_root() / "demo" / "songs" / song_choice) if song_choice else song_file
-        if not media:
-            raise UserError("Add photos and videos, or pick a demo album.")
-        if not song:
-            raise UserError("Add a song, or pick a demo song.")
-        over = {}
-        if target_len:
-            over["target_length_s"] = float(min(60, max(45, target_len)))
-        if excerpt_start not in (None, ""):
-            over.update(excerpt_hint="custom", excerpt_start_s=float(excerpt_start))
-        with config.override({"director.send_thumbnails": bool(thumbs)}):
-            res = pipeline.generate(media, song, brief or "", seed=int(seed or 0), system=system or "full",
-                                    progress=lambda f, m: progress(f, desc=m), overrides=over or None)
-        return outputs_for(res, ui)
+    def song_path(song_file, song_choice):
+        return str(paths.data_root() / "demo" / "songs" / song_choice) if song_choice else song_file
 
+    def generate_fn(save: bool):
+        """save: the everyday page keeps uploads on Drive and saves the montage (spec 24 section 6.1); /lab doesn't."""
+        @friendly
+        def on_generate(files, album, song_file, song_choice, brief, seed, target_len, excerpt_start, thumbs, system,
+                        ui, progress=gr.Progress()):
+            from montage import config
+            media, song = media_list(files, album), song_path(song_file, song_choice)
+            if not media:
+                raise UserError("Add photos and videos, or pick a demo album.")
+            if not song:
+                raise UserError("Add a song, or pick a demo song.")
+            if save:
+                progress(0.01, desc="saving your uploads")
+                media, song = [gallery.keep_upload(p) for p in media], gallery.keep_upload(song)
+            over = {}
+            if target_len:
+                over["target_length_s"] = float(min(60, max(45, target_len)))
+            if excerpt_start not in (None, ""):
+                over.update(excerpt_hint="custom", excerpt_start_s=float(excerpt_start))
+            with config.override({"director.send_thumbnails": bool(thumbs)}):
+                res = pipeline.generate(media, song, brief or "", seed=int(seed or 0), system=system or "full",
+                                        progress=lambda f, m: progress(f, desc=m), overrides=over or None)
+            if save:
+                ui = {**(ui or {}), "montage_id": gallery.save_new(res.run_id, brief or "").id}
+            return outputs_for(res, ui)
+        return on_generate
+
+    # Recut and Export update the saved montage when there is one (never on /lab: its cuts have no montage_id)
     @friendly
     def on_recut(note, ui, progress=gr.Progress()):
         ui = ui or {}
@@ -187,13 +208,65 @@ def build_app():
             raise UserError("Generate a cut first.")
         res = pipeline.recut(ui["session_id"], note=note or None, pins=ui.get("pins"), excluded=ui.get("excluded"),
                              progress=lambda f, m: progress(f, desc=m))
+        if ui.get("montage_id"):
+            gallery.follow(ui["montage_id"], res.run_id)
         return outputs_for(res, ui)
 
     @friendly
     def on_export(ui, progress=gr.Progress()):
         if not (ui or {}).get("run_id"):
             raise UserError("Generate a cut first.")
-        return gr.update(value=pipeline.export(ui["run_id"], progress=lambda f, m: progress(f, desc=m)), visible=True)
+        video = pipeline.export(ui["run_id"], progress=lambda f, m: progress(f, desc=m))
+        if ui.get("montage_id"):
+            gallery.mark_exported(ui["montage_id"], ui["run_id"])
+        return gr.update(value=video, visible=True)
+
+    # ---- Phase 24.1a: My montages endpoints (the React dashboard and editor call these) ----
+    def unlocked():
+        if locked:
+            raise UserError(LOCKED)
+
+    def montage_extras(m):
+        return Path(m.song_path).stem, m.brief, m.title
+
+    @friendly
+    def on_open_montage(montage_id, progress=gr.Progress()):
+        unlocked()
+        m = gallery.get(montage_id)
+        # after a runtime recycle this rebuilds the session from the cached features (with progress)
+        pipeline.state(pipeline.session_for_run(m.latest_run), lambda f, msg: progress(f, desc=msg))
+        return *outputs_for_run(m.latest_run, {"montage_id": m.id}), *montage_extras(m)
+
+    @friendly
+    def on_regenerate(montage_id, song_file, song_choice, brief, progress=gr.Progress()):
+        # a new song can't be a recut: a fresh generate on the same media, kept in the same montage
+        unlocked()
+        m = gallery.get(montage_id)
+        song = song_path(song_file, song_choice)
+        song = gallery.keep_upload(song) if song else m.song_path
+        res = pipeline.generate(m.media_paths, song, brief or "", progress=lambda f, msg: progress(f, desc=msg))
+        m = gallery.follow(m.id, res.run_id, brief=brief or "") or m
+        return *outputs_for(res, {"montage_id": m.id}), *montage_extras(m)
+
+    @friendly
+    def list_montages() -> list[dict]:
+        """My montages, most recently changed first."""
+        unlocked()
+        return gallery.listing()
+
+    @friendly
+    def rename_montage(montage_id: str, title: str) -> list[dict]:
+        """Rename a montage; returns the updated list."""
+        unlocked()
+        gallery.rename(montage_id, title)
+        return gallery.listing()
+
+    @friendly
+    def delete_montage(montage_id: str) -> list[dict]:
+        """Delete a montage with its cuts and uploads no other montage uses; returns the updated list."""
+        unlocked()
+        gallery.delete(montage_id)
+        return gallery.listing()
 
     @friendly
     def on_naive(ui, progress=gr.Progress()):
@@ -330,12 +403,11 @@ def build_app():
 
     @friendly
     def on_open_run(run_id, ui):
-        from montage.types import RunResult
         run_id = (run_id or "").strip()
-        p = paths.data_root() / "runs" / run_id / "result.json"
-        if not run_id.replace("_", "").replace("-", "").isalnum() or not p.exists():
+        if not run_id.replace("_", "").replace("-", "").isalnum() or not (paths.data_root() / "runs" / run_id /
+                                                                           "result.json").exists():
             raise UserError("No run with that id. Copy it from under the video on the main page.")
-        return outputs_for(RunResult.model_validate_json(p.read_text(encoding="utf-8")), ui)
+        return outputs_for_run(run_id, ui)
 
     def pick_links(src):
         demo_on = src.startswith("Demo")
@@ -420,7 +492,7 @@ def build_app():
         # first 11 outputs are the /generate and /recut API contract (tests/test_app.py indexes them); append only
         outs = [c.video, c.status, c.note_md, c.plan_md, c.plan_json, c.gallery, c.curves, c.costs, c.timings,
                 c.notes_md, c.ui, c.recut_btn, c.exp_btn, c.naive_btn, c.pin_btn, c.excl_btn, c.shot_md, c.readout,
-                c.gen_btn, c.shot_img, c.changes_out, c.note_box, c.restore_btn]
+                c.gen_btn, c.shot_img, c.changes_out, c.note_box, c.restore_btn, c.montage_id]
         revise_outs = [c.changes_out, c.ui, c.gallery, c.pin_btn, c.excl_btn, c.recut_btn, c.restore_btn]
         c.media_src.change(pick_source, [c.media_src], [c.files, c.album])
         c.song_src.change(pick_source, [c.song_src], [c.song_file, c.song_choice])
@@ -436,8 +508,9 @@ def build_app():
                            [c.sp_choice, c.sp_pick, c.sp_md])
         c.sp_use.click(on_sp_use, [c.sp_choice, c.sp_pick, c.sp_yt], [c.song_file, c.song_choice, c.sp_md, c.song_src])
         # one pipeline run of each kind at a time across both pages (concurrency_id), as with one page before
-        gen = c.gen_btn.click(on_generate, [c.files, c.album, c.song_file, c.song_choice, c.brief, c.seed, c.target_len,
-                                            c.excerpt_start, c.thumbs, c.system, c.ui], outs,
+        gen = c.gen_btn.click(generate_fn(save=not api),
+                              [c.files, c.album, c.song_file, c.song_choice, c.brief, c.seed, c.target_len,
+                               c.excerpt_start, c.thumbs, c.system, c.ui], outs,
                               api_name=api + "generate", show_progress_on=c.video, concurrency_id="generate")
         # progress shows on the monitor only, not on every output panel (export's own output starts hidden)
         rec = c.recut_btn.click(on_recut, [c.note_box, c.ui], outs, api_name=api + "recut", show_progress_on=c.video,
@@ -453,6 +526,7 @@ def build_app():
     def page_state(c):
         c.ui, c.sp_state, c.sp_pick = gr.State({}), gr.State({}), gr.State(None)
         c.sp_url_in, c.sp_url_out = gr.Textbox(visible=False), gr.Textbox(visible=False)
+        c.montage_id = gr.Textbox(visible=False)  # last output of generate/recut: the saved montage ('' on /lab)
 
     albums, songs = demo_albums(), demo_songs()
     with gr.Blocks(title="Montage: AI music video editor", fill_width=True) as demo:
@@ -508,6 +582,17 @@ def build_app():
             c.export_file = gr.File(label="1080p export")
 
         outs, gen, rec, exp = wire(c)
+        # My montages (24.1a): API only for now; the React app (24.1b) is their UI. open_montage and regenerate
+        # are events on this page because they set its session state, which the next /recut and /export use.
+        with gr.Column(visible=False):
+            c.m_id, c.m_song, c.m_brief, c.m_title = (gr.Textbox() for _ in range(4))
+            c.m_open, c.m_regen = gr.Button("Open montage"), gr.Button("Regenerate")
+        extras = [c.m_song, c.m_brief, c.m_title]
+        c.m_open.click(on_open_montage, [c.m_id], outs + extras, api_name="open_montage", concurrency_id="generate")
+        c.m_regen.click(on_regenerate, [c.m_id, c.song_file, c.song_choice, c.brief], outs + extras,
+                        api_name="regenerate", concurrency_id="generate")
+        for fn in (list_montages, rename_montage, delete_montage):
+            gr.api(fn, api_name=fn.__name__)
         c.sample_media.click(lambda: ("Demo album", albums[0]), None, [c.media_src, c.album])
         c.own_media.click(lambda: "Upload media", None, [c.media_src])
         c.sample_song.click(lambda: ("Demo song", songs[0]), None, [c.song_src, c.song_choice])
@@ -605,7 +690,8 @@ def served_paths() -> tuple[list[str], list[str]]:
     allowed = [str(paths.data_root() / "runs"), str(paths.scratch_dir("thumbs")),
                str(paths.data_root() / "demo" / "vote"), str(paths.data_root() / "demo" / "backups")]
     blocked = [str(paths.COLAB_ENV_FILE), str(paths.data_root() / "sessions"), str(paths.data_root() / "jobs"),
-               str(paths.cache_dir("youtube_audio"))]
+               str(paths.cache_dir("youtube_audio")), str(paths.data_root() / "uploads"),
+               str(paths.data_root() / "gallery")]
     return allowed, blocked
 
 
@@ -617,12 +703,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--share", action="store_true", default=False)
     ap.add_argument("--port", type=int, default=cfg.port)
     args = ap.parse_args(argv)
-    demo = build_app()
-    demo.queue(default_concurrency_limit=1)
-    allowed, blocked = served_paths()
     # Optional password (Colab Secret APP_PASSWORD -> MONTAGE_APP_PASSWORD via the bootstrap). Never logged.
+    # Without one, a public share link still saves montages but won't list or open them (spec 24 section 6.1).
     pw = os.environ.get("MONTAGE_APP_PASSWORD") or None
     auth = (os.environ.get("MONTAGE_APP_USER") or "montage", pw) if pw else None
+    demo = build_app(locked=args.share and not pw)
+    demo.queue(default_concurrency_limit=1)
+    allowed, blocked = served_paths()
     demo.launch(share=args.share, server_name="0.0.0.0", server_port=args.port, prevent_thread_lock=True,
                 theme=THEME, css=CSS,
                 allowed_paths=allowed, blocked_paths=blocked, show_error=True, auth=auth,
