@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 from pathlib import Path
 
 import pytest
@@ -44,6 +45,41 @@ def fresh_root(tmp_path, monkeypatch):
 
 def have_ffmpeg() -> bool:
     return shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+
+
+@pytest.fixture
+def stub_pipeline(fresh_root, tmp_path, monkeypatch):
+    """generate/recut/export write a real session, EDL and run folder without touching models (stub_pipeline.py)."""
+    from stub_pipeline import install
+    return install(monkeypatch.setattr, tmp_path)
+
+
+@pytest.fixture
+def launch(stub_pipeline):
+    """launch(locked=False, auth=None, react=None) -> url of an in-process app on a free port, pipeline stubbed.
+    react: a React build folder (web/dist) to serve at / (the everyday page then moves to /simple)."""
+    pytest.importorskip("gradio")
+    if not have_ffmpeg():
+        pytest.skip("needs FFmpeg for the stub preview video")
+    from montage.app.gradio_app import build_app, react_app, served_paths
+    demos = []
+
+    def start(locked=False, auth=None, react=None):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        demo = build_app(locked=locked, react=react is not None)
+        demo.queue(default_concurrency_limit=1)
+        allowed, blocked = served_paths()
+        demo.launch(server_name="127.0.0.1", server_port=port, prevent_thread_lock=True, quiet=True,
+                    allowed_paths=allowed, blocked_paths=blocked, auth=auth,
+                    _app=react_app(react) if react is not None else None)
+        demos.append(demo)
+        return f"http://127.0.0.1:{port}"
+
+    yield start
+    for d in demos:
+        d.close()
 
 
 @pytest.fixture(scope="session")

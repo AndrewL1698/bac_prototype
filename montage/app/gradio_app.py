@@ -1,7 +1,9 @@
 """Gradio app: `/` is the everyday flow (add media, pick a song, Generate, then revise); `/lab` is the full app for the
 team (Advanced, under-the-hood, compare, rate). Spec: docs/spec/24_simple_ui.md.
+With --react (config app.react_ui, off by default) the React app (web/, phase 24.1b) owns `/`, `/new` and `/m/<id>`
+and the everyday page moves to `/simple`; both use the same endpoints.
 
-    python -m montage.app.gradio_app --share [--port 7860]
+    python -m montage.app.gradio_app --share [--port 7860] [--react]
 On Colab start it through the job runner: scripts/run_job.py --name app -- python -m montage.app.gradio_app --share
 """
 
@@ -34,6 +36,14 @@ LOCKED = ("Your montages are hidden while this app has no password: add the Cola
           "(MONTAGE_APP_PASSWORD) and restart the app.")
 SP_HOWTO = ("Press **Connect Spotify** at the top before adding photos (it reloads this page; read-only: recent "
             "plays and top songs), then choose how to pick and press **Suggest songs**.")
+
+_cancelled: set[str] = set()  # browser sessions that pressed Cancel during a cut (cancel_run)
+
+
+class Cancelled(BaseException):
+    """Raised from the progress callback at the pipeline's next step. Not an Exception, so the pipeline's
+    `except Exception` fallbacks can't swallow it; friendly() turns it into a message."""
+
 
 def status_line(res, edl, st) -> str:
     fb = set(res.fallbacks)
@@ -76,8 +86,9 @@ def plan_markdown(plan, profile=None) -> str:
     return "\n\n".join(lines)
 
 
-def build_app(locked: bool = False):
-    """locked: the app is on a public share link without a password, so the gallery endpoints refuse."""
+def build_app(locked: bool = False, react: bool = False):
+    """locked: the app is on a public share link without a password, so the gallery endpoints refuse.
+    react: the React app (24.1b, react_app()) owns `/`, so the everyday page moves to `/simple`, unchanged."""
     from montage import pipeline
     from montage.app.storyboard import gallery_items
     from montage.music.profile import mmss
@@ -110,7 +121,22 @@ def build_app(locked: bool = False):
                              "Claude" if edl.plan.source == "llm" else "Built-in", idle=False),
                 gr.update(variant="secondary"),  # once a cut exists, Recut is the primary action
                 None, changes_html(ui), "", restore_update(ui),  # shot frame, Changes, note box (sent), put-back
-                ui.get("montage_id", ""))
+                ui.get("montage_id", ""), cut_json(res, edl, st, s, ui))
+
+    def cut_json(res, edl, st, s, ui):
+        """Everything the React editor shows for one cut (24.1b). File paths are under runs/ or the thumbnail
+        scratch folder, which the app serves at /gradio_api/file=<path>."""
+        by_id = {sh.candidate_id: sh for sh in edl.shots}
+        m = gallery.get(ui["montage_id"]) if ui.get("montage_id") else None
+        return {"run_id": res.run_id, "montage_id": m.id if m else "", "title": m.title if m else "",
+                "song": Path(s.song_path).stem, "brief": m.brief if m else "", "video": res.video_path,
+                "tempo": round(st.music.tempo), "length_s": round(edl.shots[-1].end, 1) if edl.shots else 0.0,
+                "director": "Claude" if edl.plan.source == "llm" else "Built-in", "editor_note": res.editor_note,
+                "warnings": list(edl.notes), "notes": list(s.notes_history), "plan_md": plan_markdown(edl.plan),
+                "shots": [{"candidate_id": c, "label": ui["labels"][c], "thumb": t, "start": by_id[c].start,
+                           "end": by_id[c].end, "kind": by_id[c].kind, "reason": by_id[c].reason}
+                          for t, _, c in ui["board"]],
+                "pins": list(s.pins), "excluded": list(s.excluded), "labels": ui["labels"]}
 
     def outputs_for_run(run_id, ui):
         from montage.types import RunResult
@@ -159,12 +185,31 @@ def build_app(locked: bool = False):
                 return fn(*a, **k)
             except UserError as e:
                 raise gr.Error(str(e), title="Can't make that video")
+            except Cancelled:
+                raise gr.Error("Cancelled.", title="Cancelled")
             except gr.Error:
                 raise
             except Exception as e:  # noqa: BLE001
                 log.error("unexpected error: %s\n%s", e, traceback.format_exc())
                 raise gr.Error(f"Something went wrong ({type(e).__name__}). See the app log.")
         return wrapped
+
+    def reporter(progress, request):
+        """The pipeline's progress callback. Gradio can't stop a running handler, so Cancel (cancel_run) is checked
+        here: the run stops at its next step and nothing is saved."""
+        sid = getattr(request, "session_hash", None)
+        _cancelled.discard(sid)
+
+        def report(f, msg):
+            if sid in _cancelled:
+                _cancelled.discard(sid)
+                raise Cancelled
+            progress(f, desc=msg)
+        return report
+
+    def cancel_run(request: gr.Request) -> None:
+        """Stop this browser session's running Generate, Regenerate, Recut or Open at its next step."""
+        _cancelled.add(request.session_hash)
 
     def media_list(files, album):
         return [str(paths.data_root() / "demo" / album)] if album else [f if isinstance(f, str) else f.name
@@ -177,7 +222,7 @@ def build_app(locked: bool = False):
         """save: the everyday page keeps uploads on Drive and saves the montage (spec 24 section 6.1); /lab doesn't."""
         @friendly
         def on_generate(files, album, song_file, song_choice, brief, seed, target_len, excerpt_start, thumbs, system,
-                        ui, progress=gr.Progress()):
+                        ui, request: gr.Request = None, progress=gr.Progress()):
             from montage import config
             media, song = media_list(files, album), song_path(song_file, song_choice)
             if not media:
@@ -194,7 +239,7 @@ def build_app(locked: bool = False):
                 over.update(excerpt_hint="custom", excerpt_start_s=float(excerpt_start))
             with config.override({"director.send_thumbnails": bool(thumbs)}):
                 res = pipeline.generate(media, song, brief or "", seed=int(seed or 0), system=system or "full",
-                                        progress=lambda f, m: progress(f, desc=m), overrides=over or None)
+                                        progress=reporter(progress, request), overrides=over or None)
             if save:
                 ui = {**(ui or {}), "montage_id": gallery.save_new(res.run_id, brief or "").id}
             return outputs_for(res, ui)
@@ -202,15 +247,19 @@ def build_app(locked: bool = False):
 
     # Recut and Export update the saved montage when there is one (never on /lab: its cuts have no montage_id)
     @friendly
-    def on_recut(note, ui, progress=gr.Progress()):
+    def on_recut(note, ui, request: gr.Request = None, progress=gr.Progress()):
         ui = ui or {}
         if not ui.get("session_id"):
             raise UserError("Generate a cut first.")
         res = pipeline.recut(ui["session_id"], note=note or None, pins=ui.get("pins"), excluded=ui.get("excluded"),
-                             progress=lambda f, m: progress(f, desc=m))
+                             progress=reporter(progress, request))
         if ui.get("montage_id"):
             gallery.follow(ui["montage_id"], res.run_id)
         return outputs_for(res, ui)
+
+    def on_recut_with(note, pins, excluded, ui, request: gr.Request = None, progress=gr.Progress()):
+        ui = {**(ui or {}), "pins": [str(c) for c in pins or []], "excluded": [str(c) for c in excluded or []]}
+        return on_recut(note, ui, request, progress)
 
     @friendly
     def on_export(ui, progress=gr.Progress()):
@@ -230,21 +279,21 @@ def build_app(locked: bool = False):
         return Path(m.song_path).stem, m.brief, m.title
 
     @friendly
-    def on_open_montage(montage_id, progress=gr.Progress()):
+    def on_open_montage(montage_id, request: gr.Request = None, progress=gr.Progress()):
         unlocked()
         m = gallery.get(montage_id)
         # after a runtime recycle this rebuilds the session from the cached features (with progress)
-        pipeline.state(pipeline.session_for_run(m.latest_run), lambda f, msg: progress(f, desc=msg))
+        pipeline.state(pipeline.session_for_run(m.latest_run), reporter(progress, request))
         return *outputs_for_run(m.latest_run, {"montage_id": m.id}), *montage_extras(m)
 
     @friendly
-    def on_regenerate(montage_id, song_file, song_choice, brief, progress=gr.Progress()):
+    def on_regenerate(montage_id, song_file, song_choice, brief, request: gr.Request = None, progress=gr.Progress()):
         # a new song can't be a recut: a fresh generate on the same media, kept in the same montage
         unlocked()
         m = gallery.get(montage_id)
         song = song_path(song_file, song_choice)
         song = gallery.keep_upload(song) if song else m.song_path
-        res = pipeline.generate(m.media_paths, song, brief or "", progress=lambda f, msg: progress(f, desc=msg))
+        res = pipeline.generate(m.media_paths, song, brief or "", progress=reporter(progress, request))
         m = gallery.follow(m.id, res.run_id, brief=brief or "") or m
         return *outputs_for(res, {"montage_id": m.id}), *montage_extras(m)
 
@@ -267,6 +316,12 @@ def build_app(locked: bool = False):
         unlocked()
         gallery.delete(montage_id)
         return gallery.listing()
+
+    def app_info() -> dict:
+        """What the React create card offers: demo albums and songs, Spotify sign-in, and whether montages are hidden
+        (a share link without a password)."""
+        from montage.songpick import spotify
+        return {"albums": albums, "songs": songs, "spotify": spotify.is_configured(), "locked": locked}
 
     @friendly
     def on_naive(ui, progress=gr.Progress()):
@@ -492,7 +547,7 @@ def build_app(locked: bool = False):
         # first 11 outputs are the /generate and /recut API contract (tests/test_app.py indexes them); append only
         outs = [c.video, c.status, c.note_md, c.plan_md, c.plan_json, c.gallery, c.curves, c.costs, c.timings,
                 c.notes_md, c.ui, c.recut_btn, c.exp_btn, c.naive_btn, c.pin_btn, c.excl_btn, c.shot_md, c.readout,
-                c.gen_btn, c.shot_img, c.changes_out, c.note_box, c.restore_btn, c.montage_id]
+                c.gen_btn, c.shot_img, c.changes_out, c.note_box, c.restore_btn, c.montage_id, c.cut]
         revise_outs = [c.changes_out, c.ui, c.gallery, c.pin_btn, c.excl_btn, c.recut_btn, c.restore_btn]
         c.media_src.change(pick_source, [c.media_src], [c.files, c.album])
         c.song_src.change(pick_source, [c.song_src], [c.song_file, c.song_choice])
@@ -527,13 +582,19 @@ def build_app(locked: bool = False):
         c.ui, c.sp_state, c.sp_pick = gr.State({}), gr.State({}), gr.State(None)
         c.sp_url_in, c.sp_url_out = gr.Textbox(visible=False), gr.Textbox(visible=False)
         c.montage_id = gr.Textbox(visible=False)  # last output of generate/recut: the saved montage ('' on /lab)
+        c.cut = gr.JSON(visible=False)  # the whole cut as plain JSON, for the React editor (cut_json)
 
     albums, songs = demo_albums(), demo_songs()
-    with gr.Blocks(title="Montage: AI music video editor", fill_width=True) as demo:
+
+    def everyday_page():
+        """The three steps, then the cut and its Revise panel. At `/`, or at `/simple` when React owns `/`."""
         c = SimpleNamespace()
         page_state(c)
         with gr.Column(elem_id="home-head"):
-            gr.Markdown("# Montage\nYou direct, the music sets the timing, the system does the rest.", elem_id="wordmark")
+            gr.Markdown("# Montage\nYou direct, the music sets the timing, the system does the rest.",
+                        elem_id="wordmark")
+            if react:
+                gr.Markdown("[My montages](/)")
         with gr.Row(visible=False, elem_id="summary", equal_height=True) as c.summary_row:
             c.summary = gr.Markdown("")
             c.edit_btn = gr.Button("Edit", elem_classes="link", scale=0, min_width=60)
@@ -591,8 +652,13 @@ def build_app(locked: bool = False):
         c.m_open.click(on_open_montage, [c.m_id], outs + extras, api_name="open_montage", concurrency_id="generate")
         c.m_regen.click(on_regenerate, [c.m_id, c.song_file, c.song_choice, c.brief], outs + extras,
                         api_name="regenerate", concurrency_id="generate")
-        for fn in (list_montages, rename_montage, delete_montage):
+        for fn in (list_montages, rename_montage, delete_montage, app_info, cancel_run):
             gr.api(fn, api_name=fn.__name__)
+        # 24.1b: the React editor keeps Keep/Remove in the browser and sends them with the Recut
+        with gr.Column(visible=False):
+            c.r_pins, c.r_excluded, c.r_btn = gr.JSON(), gr.JSON(), gr.Button("Recut with")
+        c.r_btn.click(on_recut_with, [c.note_box, c.r_pins, c.r_excluded, c.ui], outs, api_name="recut_with",
+                      concurrency_id="recut")
         c.sample_media.click(lambda: ("Demo album", albums[0]), None, [c.media_src, c.album])
         c.own_media.click(lambda: "Upload media", None, [c.media_src])
         c.sample_song.click(lambda: ("Demo song", songs[0]), None, [c.song_src, c.song_choice])
@@ -612,6 +678,15 @@ def build_app(locked: bool = False):
         exp.success(None, [c.export_file], None, js="""(f) => { if (f && f.url) { const a = document.createElement('a');
             a.href = f.url; a.download = f.orig_name || 'montage.mp4'; document.body.appendChild(a); a.click();
             a.remove(); } }""")
+
+    with gr.Blocks(title="Montage: AI music video editor", fill_width=True) as demo:
+        if react:  # shadowed by the React app (react_app()); only seen when web/dist was not served
+            gr.Markdown("# Montage\nThe everyday page is at [/simple](/simple).")
+        else:
+            everyday_page()
+    if react:
+        with demo.route("Simple", "/simple", show_in_navbar=False):
+            everyday_page()
 
     with demo.route("Lab", "/lab", show_in_navbar=False):
         c = SimpleNamespace()
@@ -695,6 +770,27 @@ def served_paths() -> tuple[list[str], list[str]]:
     return allowed, blocked
 
 
+WEB_DIST = paths.REPO_ROOT / "web" / "dist"
+
+
+def react_app(dist: Path = WEB_DIST):
+    """24.1b: the app to pass as demo.launch(_app=...). It serves the React build (web/, `npm run build`) at /, /new
+    and /m/<id>; Gradio then adds its own routes to the same app (/simple, /lab, /gradio_api, /login), so the React
+    page, the API and the sign-in cookie share one origin. Routes added first win, so ours shadow Gradio's `/`.
+    `_app` is a private launch parameter (gradio is pinned): tests/test_web_api.py checks it still works."""
+    from fastapi.responses import FileResponse
+    from fastapi.staticfiles import StaticFiles
+    from gradio.routes import App
+    app = App()
+
+    def index():  # no-cache: a rebuilt app shows up on the next load; the hashed files under /ui cache as usual
+        return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
+    for route in ("/", "/new", "/m/{montage_id}"):
+        app.add_api_route(route, index, include_in_schema=False)
+    app.mount("/ui", StaticFiles(directory=dist / "ui"), name="react")
+    return app
+
+
 def main(argv: list[str] | None = None) -> int:
     from montage.config import get_config
     paths.load_colab_env()
@@ -702,22 +798,30 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--share", action="store_true", default=False)
     ap.add_argument("--port", type=int, default=cfg.port)
+    ap.add_argument("--host", default="0.0.0.0", help="127.0.0.1 keeps a laptop's app off the local network")
+    ap.add_argument("--react", action=argparse.BooleanOptionalAction, default=cfg.react_ui,
+                    help="serve the React app at / (config app.react_ui)")
     args = ap.parse_args(argv)
+    react = args.react and (WEB_DIST / "index.html").exists()
+    if args.react and not react:
+        print("React app not built (no web/dist): serving the Gradio page at / instead. "
+              "Build it with: cd web && npm ci && npm run build", flush=True)
     # Optional password (Colab Secret APP_PASSWORD -> MONTAGE_APP_PASSWORD via the bootstrap). Never logged.
     # Without one, a public share link still saves montages but won't list or open them (spec 24 section 6.1).
     pw = os.environ.get("MONTAGE_APP_PASSWORD") or None
     auth = (os.environ.get("MONTAGE_APP_USER") or "montage", pw) if pw else None
-    demo = build_app(locked=args.share and not pw)
+    demo = build_app(locked=args.share and not pw, react=react)
     demo.queue(default_concurrency_limit=1)
     allowed, blocked = served_paths()
-    demo.launch(share=args.share, server_name="0.0.0.0", server_port=args.port, prevent_thread_lock=True,
-                theme=THEME, css=CSS,
+    demo.launch(share=args.share, server_name=args.host, server_port=args.port, prevent_thread_lock=True,
+                theme=THEME, css=CSS, _app=react_app() if react else None,
                 allowed_paths=allowed, blocked_paths=blocked, show_error=True, auth=auth,
                 auth_message="Montage demo: sign in with the username and password you set." if auth else None)
     threading.Thread(target=get_clip, daemon=True).start()  # preload CLIP in background so first generate saves ~10-20 s
     url = getattr(demo, "share_url", None) or getattr(demo, "local_url", None) or f"http://127.0.0.1:{args.port}"
     paths.atomic_write(paths.jobs_dir() / "app.url", url + "\n")
-    print(f"APP URL: {url} (password {'on' if auth else 'off'})", flush=True)
+    print(f"APP URL: {url} (password {'on' if auth else 'off'}; {'React app' if react else 'Gradio page'} at /)",
+          flush=True)
     demo.block_thread()
     return 0
 

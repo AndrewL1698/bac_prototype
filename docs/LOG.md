@@ -542,3 +542,10 @@ Format:
 - Results: `tests/test_gallery.py` 11 passed locally (gradio 6.30); the 3 new tests fail on main's `gallery.py`.
 - Next: merge this PR; Andrew runs the restart check (open a saved montage after a runtime recycle, time `open_montage`); then 24.1b (spike).
 - Blockers: none.
+
+## 2026-12-02 17:20 ET | Andrew | phase 24.1b | branch phase-24-react-a
+- Done: restart check for 24.1a passed (Keshav, sample album, 56 files): before a restart generate 257 s, recut 73 s (L4); after Disconnect and delete runtime (back as a T4) the montage was still listed with its cover, `open_montage` took 187 s and returned the right song and title, recut 55 s, same id f93a7662 with a newer date. Claimed 24.1b (PR #23, docs only); integration branch `phase-24-react`. PR A (serving, backend, local dev, skeleton): spike passed (React at `/`, `/new`, `/m/<id>` via `demo.launch(_app=...)`, Gradio page at `/simple`, sign-in cookie works for `@gradio/client`, a server-made file passes back as an input, progress text and fraction reach the client). New `cut` JSON output, `recut_with`, `app_info`, `cancel_run` (cancel really stops the run now), `app.react_ui` flag (off), `start_app.py --react`, `scripts/build_web.py`, `scripts/dev_ui.py` + `tests/stub_pipeline.py`, `web/` skeleton (Vite, React 19, TypeScript, `@gradio/client` 2.7.2; sign-in screen; placeholder screens).
+- Results: locally (no GPU) `tests/test_web_api.py` 7 passed, `tests/test_gallery.py` 11 passed; the endpoint list matches main's exactly plus `app_info`, `recut_with`, `cancel_run`, flag off or on.
+- Next: PR B, the three screens with the impeccable skill (shape the dashboard, create card and editor first); PR C, Spotify popup.
+- Blockers: none.
+- Heads-up: new config key `app.react_ui` (false). `/generate`, `/recut`, `/open_montage`, `/regenerate` gain one more output at the end (the cut JSON; open/regenerate keep song, brief, title after it); gradio_client positions: montage id 15, cut 16. Test fixtures `stub_pipeline` and `launch` moved to `tests/conftest.py`.

@@ -10,6 +10,8 @@ starts the `app` job, and waits for the share link. This is a human-run convenie
 to --wait seconds (default 120); if the link is not ready by then it prints the command to fetch it.
 If the gradio.live link does not answer (Gradio's share relay is down: status.gradio.app), it starts a
 Cloudflare quick tunnel (`tunnel` job, trycloudflare.com, no account) and prints that link instead.
+--react (phase 24.1b) first builds the React app (`web_build` job: scripts/build_web.py) and serves it at /, with
+the Gradio page at /simple. If the build fails, the app starts as usual and says so.
 """
 
 from __future__ import annotations
@@ -104,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--branch", default="main")
     ap.add_argument("--user", default=None)
     ap.add_argument("--wait", type=float, default=120.0)
+    ap.add_argument("--react", action="store_true", help="serve the React app at / (Gradio page at /simple)")
     args = ap.parse_args(argv)
     changed, colab_bootstrap = sync_branch(args.branch)
     if needs_reexec(changed, os.environ):
@@ -123,12 +126,27 @@ def main(argv: list[str] | None = None) -> int:
     # Fresh processes for everything else, so a git pull is always picked up (no stale imports here).
     while _job_state(data_root, user, "pip_install") == "running" and time.time() < deadline:
         time.sleep(2)
+    react = []
+    if args.react:
+        subprocess.run([py, str(REPO / "scripts" / "run_job.py"), "--name", "web_build", "--force", "--",
+                        py, str(REPO / "scripts" / "build_web.py")], cwd=REPO, check=True, capture_output=True)
+        print("building the React app", end="", flush=True)
+        while _job_state(data_root, user, "web_build") == "running" and time.time() < deadline:
+            print(".", end="", flush=True)
+            time.sleep(2)
+        print()
+        if _job_state(data_root, user, "web_build") == "done":
+            react = ["--react"]
+        else:
+            print(f"The React build did not finish (!python {REPO}/scripts/job_status.py web_build): "
+                  "starting the Gradio page at / instead.")
     for job in ("app", "tunnel"):
         subprocess.run([py, str(REPO / "scripts" / "job_stop.py"), job], cwd=REPO)
     url_file = data_root / "jobs" / user / "app.url"
     url_file.unlink(missing_ok=True)
     r = subprocess.run([py, str(REPO / "scripts" / "run_job.py"), "--name", "app", "--force", "--",
-                        py, "-m", "montage.app.gradio_app", "--share"], cwd=REPO, capture_output=True, text=True)
+                        py, "-m", "montage.app.gradio_app", "--share", *react], cwd=REPO, capture_output=True,
+                       text=True)
     if r.returncode:
         print(r.stdout, r.stderr)
         return 1
@@ -152,7 +170,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         pw = "off (add a Colab Secret named APP_PASSWORD and rerun this cell to turn it on)"
     if url_file.exists():
-        print(f"APP LINK: {url_file.read_text().strip()}\npassword: {pw}\nKeep this Colab tab open while you use the app.")
+        link = url_file.read_text().strip()
+        print(f"APP LINK: {link}" + (f" (React app; the Gradio page is {link.rstrip('/')}/simple)" if react else "")
+              + f"\npassword: {pw}\nKeep this Colab tab open while you use the app.")
     else:
         print(f"Still starting. In a minute run: !python {REPO}/scripts/job_status.py app")
     return 0

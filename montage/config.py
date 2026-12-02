@@ -334,6 +334,7 @@ class AppCfg(_B):
     port: int
     share: bool
     default_seed: int
+    react_ui: bool
 
 
 class EvalCfg(_B):
