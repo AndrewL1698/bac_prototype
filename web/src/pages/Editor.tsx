@@ -1,7 +1,8 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import {
-  type Cut, exportVideo, fileUrl, holds, openMontage, recut, regenerate, renameMontage, type Song, type Tile,
+  type Cut, exportVideo, fileUrl, holds, listMontages, openMontage, recut, regenerate, renameMontage, type Song,
+  type Tile,
 } from "../api";
 import { Markdown } from "../components/Markdown";
 import { Monitor, Readout } from "../components/Monitor";
@@ -52,6 +53,8 @@ export default function Editor() {
   const exporting = useJob<{ url: string; name: string }>();
 
   const [cut, setCut] = useState<Cut | null>(null);
+  // the dashboard tile (cover, title, song) shows while the montage reopens: handed over, or looked up for a link
+  const [tile, setTile] = useState<Tile | null>(handed?.tile ?? null);
   const [title, setTitle] = useState(handed?.tile?.title ?? handed?.cut?.title ?? "");
   const [renaming, setRenaming] = useState(false);
   const [renameError, setRenameError] = useState("");
@@ -62,6 +65,7 @@ export default function Editor() {
   const [song, setSong] = useState<Song>(NO_SONG);
   const [brief, setBrief] = useState("");
   const strip = useRef<HTMLDivElement>(null);
+  const monitor = useRef<HTMLDivElement>(null);
 
   function land(c: Cut, keepSelection = false) {
     setCut(c);
@@ -86,6 +90,13 @@ export default function Editor() {
   useEffect(() => {
     const given = handed?.cut;
     let live = true; // StrictMode (dev) mounts twice: the first, cancelled open must not send us away
+    if (!handed?.tile && !handed?.cut)
+      listMontages().then((tiles) => {
+        const t = tiles.find((x) => x.id === id);
+        if (!live || !t) return;
+        setTile(t);
+        setTitle((now) => now || t.title);
+      }, () => {});
     if (given && given.montage_id === id && holds(id)) land(given);
     else // a montage that can't be opened (deleted, a bad link) or a cancelled reopen goes back to My montages
       void hold().then((ok) => live && !ok && navigate("/", { replace: true, state: { notice: job.lastError() } }));
@@ -112,18 +123,28 @@ export default function Editor() {
     }
   }
 
+  /** On a phone the monitor (where progress and Cancel show) is far above the buttons: bring it into view. */
+  function showProgress() {
+    if (!matchMedia("(max-width: 720px)").matches) return;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    monitor.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+  }
+
   async function doRecut() {
+    showProgress();
     if (!(await hold())) return;
     const c = await job.start((p) => recut(note, pins, excluded, p));
     if (c) land(c, true);
   }
 
   async function doRegenerate() {
+    showProgress();
     const c = await job.start((p) => regenerate(id, song, brief, p));
     if (c) land(c);
   }
 
   async function doExport() {
+    showProgress();
     if (!(await hold())) return;
     const f = await exporting.start(exportVideo);
     if (!f) return;
@@ -156,7 +177,7 @@ export default function Editor() {
   }
 
   const printState = (c: string): PrintState => (pins.includes(c) ? "kept" : excluded.includes(c) ? "out" : "open");
-  const cover = handed?.tile?.cover ? fileUrl(handed.tile.cover) : null;
+  const cover = tile?.cover ? fileUrl(tile.cover) : null;
   const running = job.progress ?? exporting.progress;
 
   return (
@@ -183,7 +204,7 @@ export default function Editor() {
       {renameError && <div className="editor-notice"><ErrorLine message={renameError} /></div>}
 
       <main className="workspace">
-        <div className="col-monitor">
+        <div className="col-monitor" ref={monitor}>
           <Monitor video={cut ? fileUrl(cut.video) : null} poster={cover}
                    busy={running && <Progress progress={running} onCancel={job.running ? job.cancel : undefined} />} />
           <Readout cutKey={cut?.run_id} tempo={cut?.tempo} shots={cut?.shots.length} length={cut?.length_s}
@@ -192,7 +213,7 @@ export default function Editor() {
         </div>
 
         <Panel title="Song and brief" className="col-song">
-          <p className="now">Now: <strong>{cut?.song ?? handed?.tile?.song ?? "…"}</strong></p>
+          <p className="now">Now: <strong>{cut?.song ?? tile?.song ?? "…"}</strong></p>
           <SongPicker info={info} song={song} onSong={setSong} songFor={{ montageId: id }} spotify={spotify}
                       disabled={!ready} connectInside />
           <TextArea label="Director's brief" rows={4} value={brief} disabled={!ready}

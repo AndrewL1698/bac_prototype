@@ -150,11 +150,23 @@ input:disabled, textarea:disabled, select:disabled { color: var(--placeholder); 
   content: ""; position: absolute; inset: -1px; border-top: 1.5px solid var(--print-ink);
   transform: rotate(-45deg) translateY(3.5px); transform-origin: center;
 }
-.print[data-state="out"] .print-pic img { filter: grayscale(1); opacity: 0.6; }
+/* removed: greyed, dimmed, and struck across the picture (a light and a dark rule, visible on any shot) */
+.print[data-state="out"] { opacity: 0.6; }
+.print[data-state="out"].is-selected { opacity: 1; }
+.print[data-state="out"] .print-pic img { filter: grayscale(1); }
+.print-pic { position: relative; }
+.print[data-state="out"] .print-pic::after {
+  content: ""; position: absolute; left: -8%; right: -8%; top: 50%; height: 0;
+  border-top: 2px solid var(--print); border-bottom: 2px solid var(--print-ink); transform: rotate(-29.4deg);
+}
 .print-caption { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .print.is-selected { outline: 2px solid var(--accent); outline-offset: 0; transform: translateY(-4px); }
 .print-tile { --print-w: 100%; padding: 6px 6px 0; }
-.print-tile figcaption { min-height: 40px; padding: 8px 2px; font-size: 13px; gap: 8px; }
+/* every tile gets a two-line margin, so the rows under the prints line up across the grid */
+.print-tile figcaption {
+  min-height: calc(2 * 1.25em + 16px); padding: 8px 2px; font-size: 13px; gap: 8px; align-items: flex-start;
+}
+.print-tile .cell { margin-top: calc((1.25em - 9px) / 2); }
 .print-tile .print-caption {
   white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
 }

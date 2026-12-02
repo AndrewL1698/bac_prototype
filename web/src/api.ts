@@ -155,7 +155,10 @@ async function uploadAll(c: Client, files: File[], isCancelled: () => boolean, o
     if (isCancelled()) throw new Error(CANCELLED);
     onProgress?.({ message: `Uploading ${i + 1} of ${todo.length} files`, fraction: i / todo.length });
     const batch = todo.slice(i, i + BATCH);
-    const done = await c.upload(await prepare_files(batch), c.config!.root);
+    const done = await c.upload(await prepare_files(batch), c.config!.root).catch(() => {
+      throw new Error(`Couldn't upload ${batch[0].name}${batch.length > 1 ? " and the files with it" : ""}. ` +
+        "Check the connection and try again.");
+    });
     done?.forEach((fd, k) => fd && uploaded.set(batch[k], fd));
   }
   return files.map((f) => uploaded.get(f)!);
