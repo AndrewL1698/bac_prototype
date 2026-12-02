@@ -25,7 +25,7 @@ _Keep this list current. Update it when a phase merges to `main`._
 - **Phase 9B (music emotion):** a MERT-based head trained on DEAM (`weights/emotion_head.pt`) gives per-moment valence and arousal; test CCC 0.74 valence / 0.82 arousal. The app's status line shows `Emotion: MERT`.
 - **Phase 10A (importance ranker):** a RankNet ranker trained on SumMe/TVSum with features from our own pipeline (`weights/importance_ranker.pt`), blended 0.75 learned + 0.25 heuristic; in cross-validation it beats the heuristic (Kendall tau SumMe 0.17 vs 0.12, TVSum 0.41 vs -0.02). The status line shows `Importance: learned+heuristic`.
 - **Phase 12 (song pick):**
-  - In the app, press **Connect Spotify** at the top of the Media panel *before* adding photos (read-only: recent plays and top songs; it reloads the page, so uploads made before it are lost). Then add photos, open **Pick a song for me**, choose **How to pick**, and press **Suggest songs** (3-5 songs with a reason each):
+  - In the app, press **Connect Spotify** at the top of the page (`/`; in `/lab` at the top of the Media panel) *before* adding photos (read-only: recent plays and top songs; it reloads the page, so uploads made before it are lost). Then add photos, open **Pick a song for me**, choose **How to pick**, and press **Suggest songs** (3-5 songs with a reason each):
     - **Songs from back then** (default): songs you listened to this year that came out around when the photos were taken (or that you played during them);
     - **Best vibe fit**: dates ignored; ranked by how well each song's genre and mood tags (Last.fm, MusicBrainz) fit your photos' look and mood (12.8). The other two modes use the same vibe match to order their songs.
     - **My full Spotify history**: upload the Spotify data export to get songs you actually played back then.
@@ -34,6 +34,8 @@ _Keep this list current. Update it when a phase merges to `main`._
   - CLI for the export: `python -m montage.songpick --history DIR --start YYYY-MM-DD --end YYYY-MM-DD [--mode vibe]`.
 - **Phase 15 (photo-album importance, days 1-3 merged; days 4-7 in PR #10; personalization on branch `phase-15-personalize`):** the CUFED event albums (per-photo human importance) as ranker training data, built with our own pipeline. `python -m training.importance.cufed` finds or fetches the dataset and writes the label mapping (the official download is gone; the Hugging Face mirror gives 133 albums, 5,665 labeled photos); `python -m training.importance.cufed_features` runs every album through the app's feature pipeline into `cufed_photos.npz` (verified on Colab: 133 albums, 5,657 photos, GPU parity test passing); `python -m training.importance.evaluate_cufed` trains and cross-validates rankers with the albums next to SumMe/TVSum, chooses a **photo ranker** on held-out albums, compares it with what photos use today, and writes a report plus a candidate checkpoint; `--deploy` makes it the photo ranker (`weights/importance_ranker_photo.pt`) only if it clearly beats today's photo ranking. Photos and videos are ranked separately, so videos keep their ranker unchanged. Result: photos now use a ranker trained on CUFED, which orders held-out albums almost 4x better than the video ranker did (Kendall tau 0.305 vs 0.079; [`RESULTS.md`](docs/RESULTS.md)). **Personalization (off by default until the app has real per-user identity; `--set importance.personalize.enabled=true`):** Keep/Remove in a recut is remembered per user (`DATA_ROOT/prefs/<user>.json`), and later cuts rank shots that look like the kept ones a little higher and like the removed ones a little lower (the EDL notes say "personalized from N kept/removed shots"); `python -m montage.importance.personalize --show` / `--reset`; `python -m training.importance.evaluate_personalize` checks it offline on CUFED (spec [`15_cufed.md`](docs/spec/15_cufed.md)).
 - **Phase 11 (evaluation):** `scripts/make_eval_set.py` builds held-out eval albums and songs; `python -m montage.eval.run_grid` (as a job) plans every album x song with the full editor, three baselines and five ablations (3 seeds each) and writes metrics, slide figures, and `montage_data/eval/report.md`; `python -m montage.eval.render_check` renders the full cuts and checks with scene detection that every cut lands on its planned frame. Headline numbers in [`docs/RESULTS.md`](docs/RESULTS.md).
+- **Phase 24.0 (simple everyday UI):** the app's main page `/` is a guided flow: 1 add photos and videos (or "Try with sample photos"), 2 pick a song (upload, "Use a sample song", or Pick a song for me), 3 an optional brief and **Generate** (enabled once there is media and a song). After the cut, the steps fold into a one-line summary (**Edit** opens them again) and the page shows the video, **Export 1080p** (renders, then downloads the MP4), the Director column and Revise. Today's full app is the team lab at `/lab` (Advanced, Under the hood, Compare, Rate), where a run id from under the video on `/` reopens that cut. Browser tests: `tests/test_e2e_simple_ui.py` (`e2e` marker, needs `python -m playwright install --with-deps chromium`).
+- **Phase 24.1a (My montages backend):** every montage made on `/` is saved automatically (`DATA_ROOT/gallery/<user>.json`); its uploads are copied to `DATA_ROOT/uploads/<user>/` first, so it reopens after the Colab runtime is recycled. Recut, Regenerate and Export keep the same entry on its latest cut; `/lab` never saves. API for the coming React app: `list_montages`, `open_montage`, `rename_montage`, `delete_montage`, `regenerate`. On a share link without `APP_PASSWORD` montages are still saved but not listed or opened. Tests: `tests/test_gallery.py` (pipeline stubbed; no GPU).
 - **Phase 17 (story order):** every montage follows capture time by default, also with no brief; a brief that asks for another order ("shuffle", "mix it up", "random order") turns it off.
 
 ## How it works (one paragraph)
@@ -53,11 +55,11 @@ The app **sees** your media (CLIP embeddings, an aesthetic score, mood, tags, sh
 3. Make sure the shared `montage_data` Drive folder is in your My Drive (see "Data and secrets").
 4. Run one cell **from the Colab UI** (Secrets are only readable from cells you run yourself):
    ```
-   !git clone -q https://github.com/AndrewL1698/bac_prototype /content/bac_prototype 2>/dev/null
+   !git clone -q https://github.com/AndrewL1698/montage /content/bac_prototype 2>/dev/null
    %run /content/bac_prototype/scripts/start_app.py
    ```
    Add `--branch <name>` to run a branch instead of `main`. It mounts Drive, syncs the code, installs requirements (first time), reads Secrets, stops any running app, starts the `app` job, and prints the link (about 1-2 minutes on a fresh runtime). The link is also saved to `montage_data/jobs/<you>/app.url`. Rerun the cell any time to restart the app; each restart gives a new link.
-5. In the app: pick a demo album and song (or upload), type a brief, **Generate**. Give notes and **Recut**. **Export 1080p** when happy.
+5. In the app (`<link>/`): add photos and videos (or try the sample photos), pick a song, optionally write a brief, **Generate**. Keep or remove shots, give notes and **Recut**. **Export 1080p** downloads the MP4. The team lab with every control is at `<link>/lab`.
 
 Keep the Colab tab open while you use the app.
 
@@ -127,6 +129,7 @@ Trained weights land in the shared `montage_data/weights/` and are picked up by 
     demo/<album>/   demo/songs/   demo/backups/
     eval/albums/<album>/   eval/songs/   eval/report.md   eval/figures/
     datasets/   cache/   weights/   runs/   sessions/   jobs/<user>/   logs/<user>/
+    gallery/<user>.json   uploads/<user>/      (the app's saved montages and their uploads; private, never served)
   ```
   Note that the demo and eval albums are visible to both collaborators.
 
