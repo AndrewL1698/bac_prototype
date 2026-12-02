@@ -549,3 +549,10 @@ Format:
 - Next: PR B, the three screens with the impeccable skill (shape the dashboard, create card and editor first); PR C, Spotify popup.
 - Blockers: none.
 - Heads-up: new config key `app.react_ui` (false). `/generate`, `/recut`, `/open_montage`, `/regenerate` gain one more output at the end (the cut JSON; open/regenerate keep song, brief, title after it); gradio_client positions: montage id 15, cut 16. Test fixtures `stub_pipeline` and `launch` moved to `tests/conftest.py`.
+
+## 2026-12-02 21:40 ET | Andrew | phase 24.1b | branch phase-24-react-b
+- Done: PR B, the three React screens, shaped and reviewed with the impeccable skill (briefs in `.impeccable/surfaces/web-src-pages-*.md`): My montages (print tiles, rename and delete in place, Download when exported, empty, loading, locked and unreachable states), the create card (`/new`, a dialog over the dashboard: steps 1-3, Pick a song for me, Advanced, brief; uploads counted, progress and Cancel; Esc, backdrop and Back can't close it mid-run), the editor (`/m/<id>`: monitor and readout, Song and brief with Regenerate, Director, Revise with Keep/Remove, note and Recut, Export 1080p; opens at once from the card or a tile, a link shows the cover while it reopens). Shared components in `web/src/components/`; DESIGN.md and `.impeccable/design.json` extended. Backend, additive: `app_info` song-pick options, `sp_suggest_montage`. Stub media are drawn landscapes now.
+- Results: `tests/test_e2e_react.py` (new, Chromium on the stub, marker `e2e`) 10 passed x4, about 16 s; `tests/test_web_api.py` 8 passed; full local suite 258 passed (`test_job_stop` deselected: known macOS failure). Finish review: 5 fixes applied (link reopen, phone progress in view, tile alignment, removed prints, upload errors). `impeccable detect` clean.
+- Next: PR C (Spotify popup; Pages to main first), `start_app.py` passing unknown args through, then Keshav's GPU run before the merge to main.
+- Blockers: none.
+- Heads-up: new endpoint `/sp_suggest_montage(montage_id, hist_files, mode, yt_ok)`; `/app_info` gains `song_modes`, `song_mode`, `youtube`. Browser tests need Node and `pytest-playwright` (skip otherwise).

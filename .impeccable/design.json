@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-08T00:00:00Z",
+  "generatedAt": "2026-12-02T00:00:00Z",
   "title": "Design System: Montage",
   "extensions": {
     "colorMeta": {
@@ -29,18 +29,30 @@
       "body-small": { "displayName": "Body Small", "purpose": "Tagline, shot reasoning, Changes list, empty states." },
       "readout-label": { "displayName": "Readout Label", "purpose": "Small muted word beside each readout figure." },
       "print-caption": { "displayName": "Print Caption", "purpose": "Timecode and id on a print's bottom margin, plus ' · kept' / ' · out'." },
-      "dock-label": { "displayName": "Dock Label", "purpose": "Uppercase column labels inside the Revise dock only." }
+      "dock-label": { "displayName": "Dock Label", "purpose": "Uppercase column labels inside the Revise dock only." },
+      "page-title": { "displayName": "Page Title", "purpose": "The one heading of a page: My montages; the montage title in the editor top bar (two lines under 480px)." },
+      "readout-unit": { "displayName": "Readout Unit", "purpose": "A unit right after its readout figure, same baseline and colour, 4px off (BPM)." },
+      "tile-caption": { "displayName": "Tile Caption", "purpose": "A montage title on a dashboard tile's margin, up to two lines, then an ellipsis." }
     },
     "shadows": [
       { "name": "none", "value": "none", "purpose": "Flat system: block and input shadows are off; depth is tonal." },
-      { "name": "selected-ring", "value": "0 0 0 2px #d22f22", "purpose": "Selected print: a 2px red ring with a 4px lift. A state, not elevation." }
+      { "name": "selected-ring", "value": "0 0 0 2px #d22f22", "purpose": "Selected print: a 2px red ring with a 4px lift. A state, not elevation." },
+      { "name": "scrim", "value": "rgba(0, 0, 0, 0.6)", "purpose": "Backdrop under the create card; the card itself has no shadow." },
+      { "name": "busy-band", "value": "rgba(10, 10, 10, 0.88)", "purpose": "Band across the monitor's foot holding Progress; the video behind dims to 30%." }
     ],
     "motion": [
       { "name": "settle", "value": "0.45s cubic-bezier(.16, 1, .3, 1); from opacity .25, translateY(3px)", "purpose": "The one authored motion: readout values settle in when a cut lands. Off under reduced motion." },
-      { "name": "chevron-turn", "value": "rotate 0.2s cubic-bezier(.2, .8, .2, 1)", "purpose": "Accordion chevron rotates -45deg to 45deg. Off under reduced motion." }
+      { "name": "chevron-turn", "value": "rotate 0.2s cubic-bezier(.2, .8, .2, 1)", "purpose": "Accordion chevron rotates -45deg to 45deg. Off under reduced motion." },
+      { "name": "hover-ease", "value": "0.15s ease-out", "purpose": "Button background and border, drop-zone border. State feedback, not authored motion." },
+      { "name": "print-lift", "value": "transform 0.2s ease-out", "purpose": "A strip print rises 2px on hover, 4px when selected." },
+      { "name": "progress-fill", "value": "width 0.4s ease-out", "purpose": "Progress fill follows the reported fraction." },
+      { "name": "progress-indeterminate", "value": "1.4s ease-in-out infinite; a 30% fill slides from -100% to 340%", "purpose": "Progress with no fraction." }
     ],
     "breakpoints": [
-      { "name": "compact", "value": "480px" }
+      { "name": "compact", "value": "480px" },
+      { "name": "sheet", "value": "599px" },
+      { "name": "editor-one-column", "value": "720px" },
+      { "name": "editor-two-column", "value": "1100px" }
     ]
   },
   "components": [
@@ -98,6 +110,78 @@
       "description": "Timeline of white prints; bottom margin holds a fixed state cell (hollow open, red kept, struck removed) and the timecode.",
       "html": "<div class=\"ds-strip\"><button class=\"ds-print\"><span class=\"ds-img\"></span><span class=\"ds-cap\">0:00 a000</span></button><button class=\"ds-print out\"><span class=\"ds-img\"></span><span class=\"ds-cap\">0:04 a002 · out</span></button><button class=\"ds-print kept selected\"><span class=\"ds-img\"></span><span class=\"ds-cap\">0:08 a004 · kept</span></button></div>",
       "css": ".ds-strip { display: flex; gap: 10px; padding: 8px 4px; background: #1a1a1a; } .ds-print { position: relative; width: 168px; aspect-ratio: 16 / 9; background: #fafafa; padding: 5px 5px 24px; border: 0; border-radius: 2px; cursor: pointer; transition: translate .2s; } .ds-img { display: block; width: 100%; height: 100%; background: #5a6470; } .ds-cap { position: absolute; left: 6px; right: 6px; bottom: 4px; display: flex; align-items: center; gap: 6px; color: #121212; font: 600 11px Archivo, system-ui, sans-serif; font-variant-numeric: tabular-nums; } .ds-cap::before { content: \"\"; flex: 0 0 9px; height: 9px; border: 1.5px solid #121212; } .ds-print.kept .ds-cap::before { background: #d22f22; border-color: #d22f22; } .ds-print.out .ds-cap::before { background: linear-gradient(45deg, transparent 42%, #121212 42% 58%, transparent 58%); } .ds-print.out .ds-img { opacity: .6; filter: grayscale(1); } .ds-print.selected { box-shadow: 0 0 0 2px #d22f22; translate: 0 -4px; } .ds-print:focus-visible { outline: 2px solid #d22f22; outline-offset: 2px; }"
+    },
+    {
+      "name": "Link Button",
+      "kind": "button",
+      "refersTo": "button-link",
+      "description": "Quiet actions: a tile's Rename, Download, Delete; Rename, Save, Cancel; Clear.",
+      "html": "<div class=\"ds-links\"><button class=\"ds-btn-link\">Rename</button><button class=\"ds-btn-link\">Download</button><button class=\"ds-btn-link\">Delete</button></div>",
+      "css": ".ds-links { display: flex; gap: 16px; background: #121212; padding: 8px; } .ds-btn-link { background: none; border: 0; padding: 6px 0; color: #9ba1a9; font: 500 13px Archivo, system-ui, sans-serif; text-decoration: underline; text-decoration-color: #3c3c3c; text-underline-offset: 3px; cursor: pointer; } .ds-btn-link:hover { color: #f2f2f2; text-decoration-color: currentColor; } .ds-btn-link:focus-visible { outline: 2px solid #d22f22; outline-offset: 2px; }"
+    },
+    {
+      "name": "Montage Tile",
+      "kind": "card",
+      "refersTo": "print-tile",
+      "description": "A dashboard tile: the cover in a print, the title on a two-line margin with the state cell (filled ink = Exported), then meta and link rows on the table.",
+      "html": "<div class=\"ds-tiles\"><div class=\"ds-tile\"><a class=\"ds-tprint\" href=\"#\"><span class=\"ds-tpic\"></span><span class=\"ds-tcap\"><span class=\"ds-cell\"></span><span>Maya turns 30</span></span></a><p class=\"ds-meta\">Sample song · 0:24 · Dec 2</p><p class=\"ds-acts\"><a href=\"#\">Rename</a><a href=\"#\">Delete</a></p></div><div class=\"ds-tile\"><a class=\"ds-tprint exported\" href=\"#\"><span class=\"ds-tpic\"></span><span class=\"ds-tcap\"><span class=\"ds-cell\"></span><span>Summer at the lake house with everyone, the long weekend</span></span></a><p class=\"ds-meta\">Sample song · 0:24 · Dec 2 · Exported</p><p class=\"ds-acts\"><a href=\"#\">Rename</a><a href=\"#\">Download</a><a href=\"#\">Delete</a></p></div></div>",
+      "css": ".ds-tiles { display: grid; grid-template-columns: repeat(2, 220px); gap: 32px 24px; padding: 16px; background: #121212; font-family: Archivo, system-ui, sans-serif; } .ds-tile { display: grid; gap: 8px; align-content: start; } .ds-tprint { display: block; background: #fafafa; color: #121212; border-radius: 2px; padding: 6px 6px 0; text-decoration: none; } .ds-tprint:focus-visible { outline: 2px solid #d22f22; outline-offset: 2px; } .ds-tpic { display: block; aspect-ratio: 16 / 9; background: #5a6470; } .ds-tcap { display: flex; align-items: flex-start; gap: 8px; min-height: calc(2 * 1.25em + 16px); padding: 8px 2px; font-size: 13px; font-weight: 600; line-height: 1.25; } .ds-tcap > span:last-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .ds-cell { flex: none; width: 9px; height: 9px; margin-top: calc((1.25em - 9px) / 2); border: 1.5px solid #121212; } .ds-tprint.exported .ds-cell { background: #121212; } .ds-meta { margin: 0; font-size: 13px; color: #9ba1a9; font-variant-numeric: tabular-nums; } .ds-acts { margin: -8px 0 0; display: flex; gap: 16px; } .ds-acts a { padding: 6px 0; font-size: 13px; font-weight: 500; color: #9ba1a9; text-decoration-color: #3c3c3c; text-underline-offset: 3px; } .ds-acts a:hover { color: #f2f2f2; text-decoration-color: currentColor; }"
+    },
+    {
+      "name": "Removed Print",
+      "kind": "custom",
+      "refersTo": "print",
+      "description": "React removed state: 60% opacity (full while selected), greyscale picture, a print-white over print-ink strike across the picture, struck state cell.",
+      "html": "<div class=\"ds-rstrip\"><figure class=\"ds-rprint\"><div class=\"ds-rpic\"></div><figcaption><span class=\"ds-rcell\"></span>0:06 a003</figcaption></figure></div>",
+      "css": ".ds-rstrip { padding: 16px; background: #1a1a1a; } .ds-rprint { margin: 0; width: 168px; background: #fafafa; color: #121212; border-radius: 2px; padding: 5px 5px 0; opacity: .6; } .ds-rpic { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #5a6470; filter: grayscale(1); } .ds-rpic::after { content: \"\"; position: absolute; left: -8%; right: -8%; top: 50%; border-top: 2px solid #fafafa; border-bottom: 2px solid #121212; transform: rotate(-29.4deg); } .ds-rprint figcaption { display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 4px 1px; font: 600 11px/1.25 Archivo, system-ui, sans-serif; font-variant-numeric: tabular-nums; } .ds-rcell { position: relative; flex: none; width: 9px; height: 9px; border: 1.5px solid #121212; } .ds-rcell::after { content: \"\"; position: absolute; inset: -1px; border-top: 1.5px solid #121212; transform: rotate(-45deg) translateY(3.5px); }"
+    },
+    {
+      "name": "Create Card",
+      "kind": "custom",
+      "refersTo": "create-card",
+      "description": "Native modal over My montages: header with title and drawn close, numbered steps, footer holding the one action (or Progress). A full-screen sheet under 600px.",
+      "html": "<div class=\"ds-scrim\"><div class=\"ds-card\" role=\"dialog\" aria-label=\"New montage\"><header class=\"ds-chead\"><h2>New montage</h2><button class=\"ds-close\" aria-label=\"Close\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\"><path d=\"M3.5 3.5l9 9M12.5 3.5l-9 9\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg></button></header><div class=\"ds-cbody\"><h3 class=\"ds-step\"><span>1</span>Add photos and videos</h3><h3 class=\"ds-step\"><span>2</span>Pick a song</h3></div><footer class=\"ds-cfoot\"><p>Pick a song to Generate.</p><button class=\"ds-go\" disabled>Generate</button></footer></div></div>",
+      "css": ".ds-scrim { padding: 24px; background: rgba(0, 0, 0, 0.6); font-family: Archivo, system-ui, sans-serif; } .ds-card { width: min(560px, 100%); margin: 0 auto; background: #1a1a1a; color: #f2f2f2; border: 1px solid #2b2b2b; border-radius: 6px; } .ds-chead { display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 10px 16px; border-bottom: 1px solid #2b2b2b; } .ds-chead h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; } .ds-close { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: none; border: 0; border-radius: 4px; color: #9ba1a9; cursor: pointer; } .ds-close:hover { background: #232323; color: #f2f2f2; } .ds-close:focus-visible { outline: 2px solid #d22f22; outline-offset: 2px; } .ds-cbody { display: grid; gap: 22px; padding: 16px; } .ds-step { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; } .ds-step span { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid #3c3c3c; font-size: 11px; color: #9ba1a9; } .ds-cfoot { display: flex; align-items: center; justify-content: flex-end; gap: 16px; padding: 12px 16px 14px; border-top: 1px solid #2b2b2b; } .ds-cfoot p { margin: 0 auto 0 0; font-size: 13px; color: #9ba1a9; } .ds-go { font: 600 14px/1 Archivo, system-ui, sans-serif; min-height: 38px; padding: 10px 16px; border-radius: 4px; background: #d22f22; border: 1px solid #d22f22; color: #ffffff; cursor: pointer; } .ds-go:disabled { background: #232323; border-color: #2b2b2b; color: #8f959e; cursor: not-allowed; }"
+    },
+    {
+      "name": "Progress",
+      "kind": "custom",
+      "refersTo": "progress-track",
+      "description": "Stage and elapsed m:ss over a 3px track with a red fill, then a small secondary Cancel.",
+      "html": "<div class=\"ds-progress\" role=\"status\"><div class=\"ds-pline\"><span>Reading your photos</span><span class=\"ds-ptime\">0:41</span></div><div class=\"ds-ptrack\"><div class=\"ds-pfill\"></div></div><button class=\"ds-pcancel\">Cancel</button></div>",
+      "css": ".ds-progress { display: grid; gap: 8px; justify-items: start; width: 420px; padding: 12px 16px; background: #1a1a1a; font-family: Archivo, system-ui, sans-serif; } .ds-pline { display: flex; justify-content: space-between; width: 100%; font-size: 13px; color: #f2f2f2; font-variant-numeric: tabular-nums; } .ds-ptime { color: #9ba1a9; } .ds-ptrack { width: 100%; height: 3px; background: #3c3c3c; border-radius: 2px; overflow: hidden; } .ds-pfill { width: 45%; height: 100%; background: #d22f22; transition: width 0.4s ease-out; } .ds-pcancel { font: 600 13px/1 Archivo, system-ui, sans-serif; min-height: 32px; padding: 7px 12px; border-radius: 4px; background: #232323; border: 1px solid #3c3c3c; color: #f2f2f2; cursor: pointer; } .ds-pcancel:hover { background: #2b2b2b; } .ds-pcancel:focus-visible { outline: 2px solid #d22f22; outline-offset: 2px; }"
+    },
+    {
+      "name": "Drop Zone",
+      "kind": "input",
+      "refersTo": "drop-zone",
+      "description": "Dashed frame that is the whole target; brightens on hover, turns solid while dragged over, counts what's in.",
+      "html": "<label class=\"ds-drop\"><span class=\"ds-dlabel\">Photos and videos</span><span class=\"ds-dprompt\">Drop photos and videos here or click to choose them</span><input type=\"file\" multiple></label>",
+      "css": ".ds-drop { display: grid; gap: 4px; place-items: center; width: 420px; padding: 22px 16px; text-align: center; background: #232323; color: #f2f2f2; border: 1px dashed #3c3c3c; border-radius: 6px; cursor: pointer; transition: border-color 0.15s ease-out; font-family: Archivo, system-ui, sans-serif; } .ds-drop:hover { border-color: #9ba1a9; } .ds-drop:has(input:focus-visible) { outline: 2px solid #d22f22; outline-offset: 2px; } .ds-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; } .ds-dlabel { font-size: 13px; font-weight: 600; } .ds-dprompt { font-size: 13px; color: #9ba1a9; }"
+    },
+    {
+      "name": "Source Toggle (React)",
+      "kind": "chip",
+      "refersTo": "pill",
+      "description": "Fully round radio pills with a drawn dot; on = red wash, red border, red dot.",
+      "html": "<div class=\"ds-rtoggle\" role=\"radiogroup\"><label class=\"ds-rpill\"><input type=\"radio\" name=\"rsrc\"><span>Upload media</span></label><label class=\"ds-rpill on\"><input type=\"radio\" name=\"rsrc\" checked><span>Demo album</span></label></div>",
+      "css": ".ds-rtoggle { display: flex; gap: 6px; font-family: Archivo, system-ui, sans-serif; } .ds-rpill { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 13px; color: #f2f2f2; background: #232323; border: 1px solid #3c3c3c; border-radius: 999px; cursor: pointer; } .ds-rpill input { position: absolute; opacity: 0; pointer-events: none; } .ds-rpill::before { content: \"\"; flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid #9ba1a9; } .ds-rpill.on { background: rgba(210, 47, 34, 0.16); border-color: #d22f22; } .ds-rpill.on::before { background: #d22f22; border-color: #d22f22; } .ds-rpill:has(input:focus-visible) { outline: 2px solid #d22f22; outline-offset: 2px; }"
+    },
+    {
+      "name": "Editor Top Bar",
+      "kind": "nav",
+      "refersTo": "top-bar",
+      "description": "Back link, the montage title with Rename in place, Export 1080p secondary on the right.",
+      "html": "<header class=\"ds-top\"><div class=\"ds-tleft\"><a class=\"ds-back\" href=\"#\"><svg viewBox=\"0 0 16 16\" width=\"14\" height=\"14\"><path d=\"M10 3.5 5.5 8l4.5 4.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>My montages</a><h1>Maya turns 30</h1><button class=\"ds-tlink\">Rename</button></div><button class=\"ds-export\">Export 1080p</button></header>",
+      "css": ".ds-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 20px; background: #121212; border-bottom: 1px solid #2b2b2b; font-family: Archivo, system-ui, sans-serif; } .ds-tleft { display: flex; align-items: center; gap: 14px; min-width: 0; } .ds-back { display: inline-flex; align-items: center; gap: 6px; padding-right: 14px; border-right: 1px solid #2b2b2b; color: #9ba1a9; font-size: 13px; text-decoration: none; } .ds-back:hover { color: #f2f2f2; } .ds-top h1 { margin: 0; font-size: 15px; font-weight: 600; color: #f2f2f2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-tlink { background: none; border: 0; padding: 4px 0; color: #9ba1a9; font: 500 13px Archivo, system-ui, sans-serif; text-decoration: underline; text-decoration-color: #3c3c3c; text-underline-offset: 3px; cursor: pointer; } .ds-tlink:hover { color: #f2f2f2; } .ds-export { font: 600 14px/1 Archivo, system-ui, sans-serif; min-height: 38px; padding: 10px 16px; border-radius: 4px; background: #232323; border: 1px solid #3c3c3c; color: #f2f2f2; cursor: pointer; } .ds-export:hover { background: #2b2b2b; } .ds-top :focus-visible { outline: 2px solid #d22f22; outline-offset: 2px; }"
+    },
+    {
+      "name": "Empty Print",
+      "kind": "card",
+      "refersTo": "empty-print",
+      "description": "My montages with nothing in it: one dashed print-shaped frame holding the red New montage and a muted line.",
+      "html": "<div class=\"ds-empty\"><button class=\"ds-ebtn\">New montage</button><p>Your montages appear here as prints after you Generate.</p></div>",
+      "css": ".ds-empty { width: 420px; aspect-ratio: 16 / 10.5; padding: 24px; display: grid; place-content: center; justify-items: center; gap: 14px; text-align: center; background: #121212; border: 1px dashed #3c3c3c; border-radius: 2px; font-family: Archivo, system-ui, sans-serif; } .ds-empty p { margin: 0; max-width: 32ch; font-size: 13px; color: #9ba1a9; } .ds-ebtn { font: 600 14px/1 Archivo, system-ui, sans-serif; min-height: 38px; padding: 10px 16px; border-radius: 4px; background: #d22f22; border: 1px solid #d22f22; color: #ffffff; cursor: pointer; } .ds-ebtn:hover { background: #e5402f; border-color: #e5402f; } .ds-ebtn:focus-visible { outline: 2px solid #d22f22; outline-offset: 2px; }"
     }
   ],
   "narrative": {
@@ -117,7 +201,8 @@
       { "name": "The Neutral Table Rule", "body": "Greys stay neutral (no warm or cool tint in surfaces). Colour on the table comes from the footage and the one red, never from the chrome.", "section": "colors" },
       { "name": "The Scale Contrast Rule", "body": "In the readout, figures are large and heavy, labels small and muted, on one baseline. Hierarchy is the size gap, not colour or boxes.", "section": "typography" },
       { "name": "The Tabular Rule", "body": "Every number that can change (timecode, BPM, counts, length) uses tabular figures.", "section": "typography" },
-      { "name": "The Tonal Step Rule", "body": "Separate surfaces with a one-step grey change and a 1px hairline, never with a shadow or glow.", "section": "elevation" }
+      { "name": "The Tonal Step Rule", "body": "Separate surfaces with a one-step grey change and a 1px hairline, never with a shadow or glow.", "section": "elevation" },
+      { "name": "The One Red Button Rule", "body": "Each screen shows one filled red button, and it belongs to the next decision. My montages: New montage in the top bar, which turns secondary when the empty print holds its own New montage or while a tile asks to confirm Delete (then the small Delete is the red one, beside a secondary Keep). The create card: Generate, alone in the footer; disabled (grey) with a muted reason beside it until there are media and a song, and replaced by Progress while it runs. The editor: Recut; once the song or brief differs from the cut, Regenerate turns red and Recut grey. Export is always secondary.", "section": "components" }
     ],
     "dos": [
       "Do keep every surface on the neutral grey ladder (table-black, panel, input) and separate steps with 1px hairlines.",
@@ -125,15 +210,17 @@
       "Do show state as a mark in a fixed cell (hollow open, red kept, struck removed), written by the app as a caption suffix.",
       "Do keep exactly one filled red button visible; move primary to the next decision (Generate, then Recut).",
       "Do use tabular figures for every changing number and scale contrast for hierarchy in the readout.",
-      "Do keep the app dark regardless of the visitor's OS colour scheme."
+      "Do keep the app dark regardless of the visitor's OS colour scheme.",
+      "Do hand the one red button to the next decision on every screen, and grey the rest (New montage, Generate, Recut or Regenerate, a Delete confirm).",
+      "Do keep a dialog's action in its footer and make it impossible to dismiss while its work runs; Cancel is the way out."
     ],
     "donts": [
       "Don't use red for decoration, or light a second readout figure.",
-      "Don't add shadows, glows or gradients; the struck state cell is the only drawn diagonal.",
+      "Don't add shadows, glows or gradients; the removed strike (in the state cell and across a removed picture) is the only drawn diagonal.",
       "Don't tilt prints, add handwriting, or warm-tint the greys.",
       "Don't introduce a second typeface or a monospace face for numbers.",
       "Don't draw a second frame inside a panel; blocks in a panel sit flat.",
-      "Don't add transitions or overlays that imply effects between shots; the only motion is the readout settle and the chevron turn."
+      "Don't add transitions or overlays that imply effects between shots; the only authored motion is the readout settle and the chevron turn, and the rest is state feedback (the Progress fill, a print's lift, hover colour)."
     ]
   }
 }
