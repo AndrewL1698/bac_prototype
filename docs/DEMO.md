@@ -6,7 +6,7 @@ Presenter: Keshav. Everything runs in the Gradio app on the Colab A100; the back
 
 1. Open the Colab notebook, Runtime -> A100. Run the start cell **from the Colab UI** so Secrets (API key, optional `APP_PASSWORD`) load. It bootstraps the runtime and starts the app:
    ```
-   !git clone -q https://github.com/AndrewL1698/bac_prototype /content/bac_prototype 2>/dev/null
+   !git clone -q https://github.com/AndrewL1698/montage /content/bac_prototype 2>/dev/null
    %run /content/bac_prototype/scripts/start_app.py
    ```
 2. Warm everything and render backups (about 3-6 minutes per album):

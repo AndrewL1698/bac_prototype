@@ -53,7 +53,7 @@ The app **sees** your media (CLIP embeddings, an aesthetic score, mood, tags, sh
 3. Make sure the shared `montage_data` Drive folder is in your My Drive (see "Data and secrets").
 4. Run one cell **from the Colab UI** (Secrets are only readable from cells you run yourself):
    ```
-   !git clone -q https://github.com/AndrewL1698/bac_prototype /content/bac_prototype 2>/dev/null
+   !git clone -q https://github.com/AndrewL1698/montage /content/bac_prototype 2>/dev/null
    %run /content/bac_prototype/scripts/start_app.py
    ```
    Add `--branch <name>` to run a branch instead of `main`. It mounts Drive, syncs the code, installs requirements (first time), reads Secrets, stops any running app, starts the `app` job, and prints the link (about 1-2 minutes on a fresh runtime). The link is also saved to `montage_data/jobs/<you>/app.url`. Rerun the cell any time to restart the app; each restart gives a new link.

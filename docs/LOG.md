@@ -411,3 +411,9 @@ Format:
 - Next: Andrew and Keshav review #17; then 24.0 on a new branch.
 - Blockers: none.
 - Heads-up: phase 23 (Track 4) is now part of phase 24; Keshav, please confirm in the PR. 24.1a changes the F5 decision in two ways: Gradio basic auth with a new Colab Secret `MONTAGE_APP_PASSWORD` (was "no login"), and uploads copied to new `DATA_ROOT/uploads/<user>/` (plus `DATA_ROOT/gallery/<user>.sqlite`). New gallery endpoints `list_montages`, `open_montage`, `rename_montage`, `delete_montage`, `regenerate`; the generate/recut/export contract is unchanged, and `Session`/`schemas.md` don't change. After 24.1b, the Gradio everyday page moves from `/` to `/simple`.
+
+## 2026-12-02 02:05 ET | Andrew | repo rename | branch repo-rename-montage
+- Done: the GitHub repo is now `AndrewL1698/montage` (was `bac_prototype`). GitHub Pages moved with it and the old callback URL 404s, so Connect Spotify broke. `songpick.spotify.redirect_uri` now points at `https://andrewl1698.github.io/montage/spotify/callback.html`; repo URLs in CLAUDE.md, KICKOFF.md, README, DEMO.md, spec 00/12, `colab_bootstrap.py` and `start_app.py` updated. The Colab folder stays `/content/bac_prototype` (no notebook changes).
+- Next: Andrew adds the new redirect URI in the Spotify Developer Dashboard.
+- Blockers: none.
+- Heads-up: config value `songpick.spotify.redirect_uri` changed; Spotify sign-in fails until the new URI is in the Spotify dashboard. Old clone URLs still work (GitHub redirects), but update your remote: `git remote set-url origin https://github.com/AndrewL1698/montage`. GitHub Pages still publishes from branch `phase-12-songpick` /docs: keep that branch until Pages is switched to `main`.

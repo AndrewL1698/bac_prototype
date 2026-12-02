@@ -1,6 +1,6 @@
 """Bootstrap a Colab runtime (idempotent). Run from a notebook cell with %run so Drive and Secrets work:
 
-    !git clone -q https://github.com/AndrewL1698/bac_prototype /content/bac_prototype 2>/dev/null
+    !git clone -q https://github.com/AndrewL1698/montage /content/bac_prototype 2>/dev/null
     %run /content/bac_prototype/scripts/colab_bootstrap.py --branch main
 
 Steps: mount Drive, check montage_data, sync the branch, install requirements (background job
@@ -19,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-REPO_URL = "https://github.com/AndrewL1698/bac_prototype"
+REPO_URL = "https://github.com/AndrewL1698/montage"
 REPO_DIR = Path("/content/bac_prototype")
 DRIVE = Path("/content/drive/MyDrive")
 DATA_ROOT = DRIVE / "montage_data"

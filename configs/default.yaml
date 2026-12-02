@@ -264,7 +264,7 @@ songpick:                         # phase 12: pick a song from the user's listen
       min_tags: 3                 # fewer track tags than this -> add the artist's tags
     musicbrainz:                  # fills gaps without a key (genres + tags); 1 request per second
       url: "https://musicbrainz.org/ws/2/"
-      user_agent: "bac_prototype/0.1 (https://github.com/AndrewL1698/bac_prototype)"
+      user_agent: "bac_prototype/0.1 (https://github.com/AndrewL1698/montage)"
       interval_s: 1.1
       max_lookups: 10             # artists looked up per suggestion (one request each, cached per process)
       min_score: 90               # search match score (0-100) needed to trust the artist found
@@ -281,7 +281,7 @@ songpick:                         # phase 12: pick a song from the user's listen
     song_mood_scale: {valence: 0.2, arousal: 0.25}
   spotify:                        # "Connect Spotify" (OAuth with PKCE; read-only listening data)
     client_id_env: "SPOTIFY_CLIENT_ID"
-    redirect_uri: "https://andrewl1698.github.io/bac_prototype/spotify/callback.html"
+    redirect_uri: "https://andrewl1698.github.io/montage/spotify/callback.html"
     scopes: ["user-read-recently-played", "user-top-read"]
     # Where the callback page may send the browser back. docs/spotify/callback.html (allowed()) hardcodes the
     # same hosts (a static page cannot read this file): change both together (tests check they match).

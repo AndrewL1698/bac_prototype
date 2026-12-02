@@ -2,7 +2,7 @@
 
 Goal: a skeleton repo that installs on Colab, a working background job system, synthetic fixtures, model smoke tests, and dataset downloads running in the background.
 
-Repo: https://github.com/AndrewL1698/bac_prototype (public). Colab clones it to `/content/bac_prototype` without a token. The spec pack already provides `README.md`, `.gitignore`, `.gitattributes`, `configs/`, and `docs/`; extend them, do not replace them.
+Repo: https://github.com/AndrewL1698/montage (public). Colab clones it to `/content/bac_prototype` without a token. The spec pack already provides `README.md`, `.gitignore`, `.gitattributes`, `configs/`, and `docs/`; extend them, do not replace them.
 
 Split for two people: the **scaffold** (sections 1, 3, 4 and `test_repo_hygiene.py`) is done by whoever starts first and merged to `main` quickly; **smoke tests and downloads** (sections 5-6) can be done by the Track B owner as soon as the job runner is on `main`.
 
@@ -24,7 +24,7 @@ Split for two people: the **scaffold** (sections 1, 3, 4 and `test_repo_hygiene.
 Every fresh runtime starts with one cell:
 
 ```
-!git clone -q https://github.com/AndrewL1698/bac_prototype /content/bac_prototype 2>/dev/null; python /content/bac_prototype/scripts/colab_bootstrap.py --branch main
+!git clone -q https://github.com/AndrewL1698/montage /content/bac_prototype 2>/dev/null; python /content/bac_prototype/scripts/colab_bootstrap.py --branch main
 ```
 
 Before `colab_bootstrap.py` exists (very first Phase 0 session), run the equivalent by hand: mount Drive, clone, `pip install -e .` once the package exists.
