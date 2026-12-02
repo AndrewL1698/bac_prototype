@@ -1,6 +1,6 @@
 """(Re)start the demo app on Colab in one cell and print its link. Run it from the Colab UI so Secrets load:
 
-    !git clone -q https://github.com/AndrewL1698/bac_prototype /content/bac_prototype 2>/dev/null
+    !git clone -q https://github.com/AndrewL1698/montage /content/bac_prototype 2>/dev/null
     %run /content/bac_prototype/scripts/start_app.py
 
 It first switches the code to --branch and then loads that branch's own scripts (a fresh runtime starts on
