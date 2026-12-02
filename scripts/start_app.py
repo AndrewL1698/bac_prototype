@@ -51,7 +51,7 @@ def sync_branch(branch: str):
     return me.read_bytes() != before, importlib.reload(colab_bootstrap)
 
 
-def link_alive(url: str, timeout: float = 10.0) -> bool:
+def link_alive(url: str, timeout: float = 25.0) -> bool:
     """True if the link answers at all (the login page counts); False on a timeout or a 5xx from the relay."""
     try:
         urllib.request.urlopen(url, timeout=timeout).close()
