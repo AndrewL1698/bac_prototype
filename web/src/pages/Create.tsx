@@ -28,8 +28,7 @@ const dropHold = () => new Promise<void>((done) => {
 
 /** "New montage": media, song and brief in a dialog over My montages, with its own URL so Back closes it. */
 export default function Create() {
-  const loaded = useInfo();
-  const info = loaded ?? NO_INFO;
+  const info = useInfo() ?? NO_INFO;
   const navigate = useNavigate();
   const location = useLocation();
   const spotify = useSpotify();
@@ -136,7 +135,7 @@ export default function Create() {
           <section className="create-step">
             <Step n={2}>Pick a song</Step>
             {/* remounted once app_info arrives: the picker takes its defaults (song modes, YouTube opt-in) from it */}
-            <SongPicker key={loaded ? "info" : "none"} info={info} song={song} onSong={setSong} songFor={{ media }}
+            <SongPicker info={info} song={song} onSong={setSong} songFor={{ media }}
                         spotify={spotify} disabled={running} />
           </section>
 

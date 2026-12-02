@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type Info, type ServerFile, type Song, type SongFor, suggestSongs, type Suggestions, useSuggestedSong } from "../api";
 import { useJob } from "../hooks/useJob";
 import type { Spotify } from "../hooks/useSpotify";
@@ -25,6 +25,10 @@ export function SongPicker({ info, song, onSong, songFor, spotify, disabled, con
   const [mode, setMode] = useState(info.song_mode);
   const [history, setHistory] = useState<File[]>([]);
   const [youtube, setYoutube] = useState(info.youtube);
+  useEffect(() => { // app_info can arrive after the card opens: take its defaults without remounting (a pick stays)
+    setMode(info.song_mode);
+    setYoutube(info.youtube);
+  }, [info.song_mode, info.youtube]);
   const [found, setFound] = useState<Suggestions | null>(null);
   const [choice, setChoice] = useState("");
   const [note, setNote] = useState("");
