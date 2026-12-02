@@ -112,7 +112,9 @@ def test_app_info(launch, fresh_root, monkeypatch):
     _files(fresh_root / "demo" / "beach", ["IMG_1.jpg"])
     _wav(_files(fresh_root / "demo" / "songs", ["x.txt"])[0].replace("x.txt", "Sunny.wav"))
     info = Client(launch(locked=True), verbose=False).predict(api_name="/app_info")
-    assert info == {"albums": ["beach"], "songs": ["Sunny.wav"], "spotify": False, "locked": True}
+    assert {k: info[k] for k in ("albums", "songs", "spotify", "locked")} == {
+        "albums": ["beach"], "songs": ["Sunny.wav"], "spotify": False, "locked": True}
+    assert ["Best vibe fit", "vibe"] in info["song_modes"] and info["youtube"] is False  # the Gradio page's options
 
 
 def test_cancel_stops_the_run_and_saves_nothing(launch, monkeypatch, tmp_path):

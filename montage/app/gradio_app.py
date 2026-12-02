@@ -318,10 +318,14 @@ def build_app(locked: bool = False, react: bool = False):
         return gallery.listing()
 
     def app_info() -> dict:
-        """What the React create card offers: demo albums and songs, Spotify sign-in, and whether montages are hidden
-        (a share link without a password)."""
+        """What the React create card offers: demo albums and songs, Spotify sign-in and its options (as on the
+        Gradio page), and whether montages are hidden (a share link without a password)."""
+        from montage.config import get_config
         from montage.songpick import spotify
-        return {"albums": albums, "songs": songs, "spotify": spotify.is_configured(), "locked": locked}
+        sp = get_config().songpick
+        return {"albums": albums, "songs": songs, "spotify": spotify.is_configured(), "locked": locked,
+                "song_modes": [list(m) for m in songpick_ui.MODE_CHOICES], "song_mode": sp.default_mode,
+                "youtube": sp.youtube.enabled}
 
     @friendly
     def on_naive(ui, progress=gr.Progress()):
