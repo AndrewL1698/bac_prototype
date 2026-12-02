@@ -434,6 +434,11 @@ Format:
 - Blockers: none.
 - Heads-up: config value `songpick.spotify.redirect_uri` changed; Spotify sign-in fails until the new URI is in the Spotify dashboard. Old clone URLs still work (GitHub redirects), but update your remote: `git remote set-url origin https://github.com/AndrewL1698/montage`. GitHub Pages still publishes from branch `phase-12-songpick` /docs: keep that branch until Pages is switched to `main`.
 
+## 2026-12-02 11:58 ET | Keshav | app start | branch claude/start-app-504-error-1e610c
+- Done: start_app link gave 504. Cause: Gradio's share-link relay was down (status.gradio.app "Share Links: Down"); the app answered 200 on the VM. `scripts/start_app.py` now probes the gradio.live link and, if dead, starts a Cloudflare quick tunnel (`tunnel` job, cloudflared downloaded to `/content/bin`) and prints a `trycloudflare.com` link; it retries when Cloudflare answers 429 (seen once from Colab) and always relaunches the tunnel rather than trusting job state left on Drive by a recycled runtime. Tested end to end on Colab: link printed in ~30 s, login page loads through it. Unit test in `tests/test_songpick_modes.py`.
+- Next: merge; nothing to change in the notebook.
+- Blockers: none.
+- Heads-up: new background job name `tunnel` (start_app stops it with `app`). Connect Spotify only returns to `*.gradio.live`, so it does not work on a tunnel link.
 ## 2026-12-02 11:52 ET | Andrew | phase 24.0 | branch phase-24-gradio-cleanup
 - Done: 24.0 Gradio cleanup (spec 24 sections 2-5). `/` is the everyday flow: three steps (media with "Try with sample photos", song with "Use a sample song" and Pick a song for me, optional brief + Generate, disabled until there is media and a song); after the cut the steps fold into a summary line with Edit, and the page shows the video, Export 1080p (renders, then downloads), the run id, the Director column and Revise. Today's full app moved to `/lab` with a Run id box that reopens a cut from `/`. Calmer Print Table CSS in `theme.py`. New `tests/test_e2e_simple_ui.py` (Playwright), `e2e` marker, `pytest-playwright` pinned.
 - Results: local `pytest -q -m "not network"`: 211 passed, 86 skipped (`test_job_stop` deselected: fails on main on macOS). Andrew checked the flow by hand on Colab (T4), including Pick a song for me.
