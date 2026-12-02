@@ -452,3 +452,9 @@ Format:
 - Done: checked the e2e selector fix on a Colab CPU runtime (2 cores, no GPU) at e2bb4c9. A one-off check (VM only, not committed) launched the app with the pipeline stubbed and clicked Generate in Chromium: `.runid` matches 2 elements (the old failure), `.prose.runid` reads the run id; 1 passed in 25 s. `tests/test_e2e_simple_ui.py` with its GPU skip turned off for the run: 4 passed; the full flow timed out (the first Generate on the real pipeline takes over 10 minutes on 2 CPU cores).
 - Next: Keshav reviews #21, then merge. The full browser flow still wants one GPU run at some point (any later e2e run on a GPU covers it).
 - Blockers: none.
+
+## 2026-12-02 15:52 ET | Andrew | phase 24.1a follow-ups | branch phase-24-gallery-fixes
+- Done: PR #21 merged by Keshav (e7ec15b) after a Colab L4 run at 12c2bfc: 298 passed, 1 failed (`test_tag_lookup_live`, flaky live MusicBrainz), 9 skipped; `test_everyday_flow` passes with `.prose.runid`. Windows: 224 passed. Branch `phase-24-gallery` deleted. Follow-ups from his review: a song fetched from YouTube is no longer copied to `uploads/` (the montage points at `cache/youtube_audio/<id>.m4a`, new `youtube.cached_original`); `gallery.follow` does the slow part (EDL, session, cover) before taking the lock; gallery times are UTC-aware (older rows read as UTC); spec 24 says the gallery is shared by everyone with the app password.
+- Results: `tests/test_gallery.py` 11 passed locally (gradio 6.30); the 3 new tests fail on main's `gallery.py`.
+- Next: merge this PR; Andrew runs the restart check (open a saved montage after a runtime recycle, time `open_montage`); then 24.1b (spike).
+- Blockers: none.

@@ -4,7 +4,9 @@ One JSON list per person at DATA_ROOT/gallery/<user>.json, written only by the a
 montage's latest cut: Recut keeps the session, Regenerate (new song or brief) starts a new one. Uploads are copied
 to DATA_ROOT/uploads/<user>/<sha256>/<original name> before Generate, so a saved montage reopens after the Colab
 runtime is recycled. The original name is kept because ingest orders undated files by file time, then by name.
-Neither folder is ever served by the app.
+A song fetched from YouTube isn't copied: the montage points at its file in cache/youtube_audio/ (CLAUDE.md section
+11). Neither folder is ever served by the app. The gallery belongs to the app's MONTAGE_USER: everyone who signs in
+with the app password sees the same montages. Times are UTC; the dashboard shows them in the viewer's time zone.
 """
 
 from __future__ import annotations
@@ -13,10 +15,10 @@ import hashlib
 import shutil
 import secrets
 import threading
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from montage import cache, paths
 from montage.log import get_logger
@@ -38,6 +40,15 @@ class Montage(BaseModel):
     latest_run: str
     exported_run: str | None = None
     length_s: float = 0.0
+
+    @field_validator("created", "updated")
+    @classmethod
+    def _utc(cls, t: datetime) -> datetime:  # rows saved before times were UTC-aware: Colab's clock is UTC
+        return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def _store() -> Path:
@@ -62,8 +73,11 @@ def _find(rows: list[Montage], montage_id: str) -> Montage | None:
 
 def keep_upload(path: str) -> str:
     """Copy an uploaded file to the person's uploads folder (once per content) and return the copy's path.
-    Demo media and earlier uploads are already on Drive and stay where they are."""
+    Demo media, earlier uploads and songs fetched from YouTube are already on Drive and stay where they are."""
+    from montage.songpick.youtube import cached_original
     p = Path(path)
+    if (song := cached_original(p)) is not None:
+        return str(song)
     if any(p.resolve().is_relative_to(d.resolve()) for d in (paths.data_root() / "demo", uploads_dir())):
         return str(p)
     h = hashlib.sha256()
@@ -78,33 +92,28 @@ def keep_upload(path: str) -> str:
     return str(kept)
 
 
-def _point_at(m: Montage, run_id: str) -> None:
-    """Make `run_id` the montage's latest cut: its length, and a cover that outlives the scratch thumbnails."""
+def _cut(run_id: str) -> tuple:
+    """(session, length) of a cut, plus a cover that outlives the scratch thumbnails. Called outside the lock:
+    after a runtime recycle, reading the thumbnails rebuilds the session."""
     from montage import pipeline
     edl = pipeline.load_edl(run_id)
     s = pipeline.session_for_run(run_id)
-    if s.session_id not in m.session_ids:  # Regenerate: a new session, maybe a new song
-        m.session_ids.append(s.session_id)
-        m.song_path = s.song_path
-    m.latest_run, m.updated = run_id, datetime.now()
-    m.length_s = edl.shots[-1].end if edl.shots else 0.0
     try:
         cands = {c.id: c for c in pipeline.state(s).media.candidates}
         thumb = cands[edl.shots[0].candidate_id].thumb_path
         paths.atomic_write(paths.run_dir(run_id) / "cover.jpg", lambda tmp: shutil.copyfile(thumb, tmp))
     except Exception as e:  # noqa: BLE001  a tile without a picture is fine
         log.warning("no cover for run %s: %s", run_id, e)
+    return s, edl.shots[-1].end if edl.shots else 0.0
 
 
 def save_new(run_id: str, brief: str) -> Montage:
     """Save the montage a Generate just made (its first cut)."""
-    from montage import pipeline
-    s = pipeline.session_for_run(run_id)
-    now = datetime.now()
+    s, length = _cut(run_id)
+    now = _now()
     m = Montage(id=secrets.token_hex(4), title=f"{Path(s.song_path).stem} · {now:%b} {now.day}", created=now,
                 updated=now, brief=brief, song_path=s.song_path, media_paths=s.media_paths,
-                session_ids=[s.session_id], latest_run=run_id)
-    _point_at(m, run_id)
+                session_ids=[s.session_id], latest_run=run_id, length_s=length)
     with _lock:
         _save([*_load(), m])
     return m
@@ -112,14 +121,18 @@ def save_new(run_id: str, brief: str) -> Montage:
 
 def follow(montage_id: str, run_id: str, brief: str | None = None) -> Montage | None:
     """Point a montage at a newer cut (Recut, or Regenerate with `brief`). A deleted montage stays deleted."""
+    s, length = _cut(run_id)
     with _lock:
         rows = _load()
         m = _find(rows, montage_id)
         if m is None:
             return None
+        if s.session_id not in m.session_ids:  # Regenerate: a new session, maybe a new song
+            m.session_ids.append(s.session_id)
+            m.song_path = s.song_path
         if brief is not None:
             m.brief = brief
-        _point_at(m, run_id)
+        m.latest_run, m.updated, m.length_s = run_id, _now(), length
         _save(rows)
     return m
 

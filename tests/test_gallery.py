@@ -11,6 +11,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import threading
 import wave
 from datetime import datetime
 from pathlib import Path
@@ -119,6 +120,20 @@ def test_keep_upload(fresh_root, tmp_path):
     assert gallery.keep_upload(demo) == demo
 
 
+def test_youtube_song_stays_in_its_cache(fresh_root, tmp_path):
+    """CLAUDE.md section 11: fetched audio stays in cache/youtube_audio/; the montage points at it, no copy."""
+    from montage.app import gallery
+    from montage.songpick import youtube
+    cached = youtube.audio_path("abcdefghijk")
+    cached.write_bytes(b"song bytes")
+    played = _files(tmp_path / "gradio", ["abcdefghijk.m4a"])[0]  # Gradio's own copy of what the player played
+    Path(played).write_bytes(b"song bytes")
+    assert gallery.keep_upload(played) == str(cached)
+    assert not gallery.uploads_dir().exists()
+    Path(played).write_bytes(b"other bytes")  # same name, other content: an ordinary upload
+    assert gallery.keep_upload(played).startswith(str(gallery.uploads_dir()))
+
+
 def test_save_recut_export_regenerate_rename(stub_pipeline, tmp_path):
     from montage.app import gallery
     pipeline = stub_pipeline
@@ -127,6 +142,7 @@ def test_save_recut_export_regenerate_rename(stub_pipeline, tmp_path):
     [tile] = gallery.listing()
     assert tile["id"] == m.id and tile["song"] == "Summer Song" and tile["title"].startswith("Summer Song · ")
     assert tile["length_s"] == 4.0 and tile["cover"].endswith("cover.jpg") and not tile["exported"]
+    assert tile["date"].endswith("+00:00")  # UTC; the dashboard shows the viewer's time zone
 
     rec = pipeline.recut(m.session_ids[0], note="faster")
     gallery.follow(m.id, rec.run_id)
@@ -147,6 +163,40 @@ def test_save_recut_export_regenerate_rename(stub_pipeline, tmp_path):
     with pytest.raises(UserError):
         gallery.rename(m.id, " ")
     assert gallery.follow("gone", rec.run_id) is None
+
+
+def test_rows_saved_without_a_time_zone_still_load(stub_pipeline, tmp_path):
+    from montage.app import gallery
+    m = gallery.save_new(stub_pipeline.generate([], str(tmp_path / "s.wav"), "").run_id, "")
+    old = {**m.model_dump(mode="json"), "id": "old", "created": "2026-12-01T10:00:00", "updated": "2026-12-01T10:00:00"}
+    cache.write_json(gallery._store(), [*cache.read_json(gallery._store()), old])
+    assert [t["id"] for t in gallery.listing()] == [m.id, "old"]
+    assert gallery.get("old").updated.tzinfo is not None
+
+
+def test_follow_does_slow_work_outside_the_lock(stub_pipeline, tmp_path, monkeypatch):
+    """Reading a cut may rebuild its session (minutes after a recycle); list, rename and delete must not wait."""
+    from montage.app import gallery
+    pipeline = stub_pipeline
+    m = gallery.save_new(pipeline.generate([], str(tmp_path / "s.wav"), "").run_id, "")
+    rec = pipeline.recut(m.session_ids[0])
+    busy, done = threading.Event(), threading.Event()
+    fast_state = pipeline.state
+
+    def slow_state(s, progress=None):
+        busy.set()
+        done.wait(10)
+        return fast_state(s)
+
+    monkeypatch.setattr(pipeline, "state", slow_state)
+    t = threading.Thread(target=gallery.follow, args=(m.id, rec.run_id))
+    t.start()
+    assert busy.wait(5) and not gallery._lock.locked()
+    gallery.rename(m.id, "Renamed while recutting")
+    done.set()
+    t.join(5)
+    m = gallery.get(m.id)
+    assert (m.latest_run, m.title) == (rec.run_id, "Renamed while recutting")  # neither change is lost
 
 
 def test_delete_keeps_shared_uploads_and_demo(stub_pipeline, fresh_root, tmp_path):
