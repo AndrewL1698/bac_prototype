@@ -429,3 +429,8 @@ Format:
 - Done: Colab tests on a CPU runtime (GPU quota used up): phase 24 files 5 passed, 5 skipped (no GPU: `test_app.py` and the e2e full flow), 1 failed: `test_lab_page` looked for tabs inside the closed Lab accordion (test bug, fixed in dac26b5 by opening it first). The lab and phone-width e2e tests now run without a GPU (ab7e8e7). Full `pytest -q` on CPU was still running at session end.
 - Next: on a GPU runtime: `tests/test_app.py`, `tests/test_e2e_simple_ui.py` (needs `python -m playwright install --with-deps chromium` and `scripts/make_fixtures.py`) and full `pytest -q`; post results on PR #19, then merge.
 - Blockers: Colab GPU quota.
+
+## 2026-12-02 12:43 ET | Andrew | phase 24.0 | branch phase-24-gradio-cleanup
+- Done: no GPU anywhere, so the GPU-free parts of the checks ran locally against Gradio 6.30. API contract: every endpoint `tests/test_app.py` uses (`generate`, `recut`, `export`, `naive`, `load_pair`, `vote_*`) has the same inputs and the same outputs (first 11 for generate/recut) as on main, compared from both apps' configs. `test_app.py`'s rate-tab and password checks, run as a script against a launched branch app: pass. `tests/test_e2e_simple_ui.py` + hygiene: 6 passed, 1 skipped (the full browser flow needs the pipeline on a GPU; Andrew ran that flow by hand on a T4).
+- Next: merge #19; the GPU-only tests (`test_app.py` generate/recut and too-few-files, the e2e full flow, full `pytest -q` on Colab) on the next GPU session.
+- Blockers: Colab GPU quota.
