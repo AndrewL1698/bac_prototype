@@ -2,7 +2,7 @@
 
 The app tests use it (tests/test_gallery.py, tests/test_web_api.py, tests/test_e2e_react.py), and so does
 scripts/dev_ui.py, which runs the whole app on a laptop with no GPU. A cut uses every shot except the removed ones;
-the preview video is a short FFmpeg test pattern, the thumbnails flat colours with their number.
+with `big` (dev_ui) the thumbnails are synthetic landscapes and the preview a slideshow of them, otherwise tiny.
 """
 
 from __future__ import annotations
@@ -17,29 +17,54 @@ from typing import Callable
 
 from montage import cache, paths
 
-COLOURS = [(196, 92, 60), (64, 120, 160), (210, 170, 70), (90, 140, 90), (150, 80, 140), (220, 120, 120),
-           (70, 160, 170), (160, 160, 150), (120, 90, 60), (40, 70, 120), (200, 200, 190), (110, 150, 60)]
+# synthetic scenes (sky, sun, hills, ground) so prints and covers look like photos; nothing here is real media
+SCENES = [((255, 170, 110), (90, 60, 120), (50, 40, 60)), ((140, 200, 240), (60, 130, 200), (70, 120, 60)),
+          ((250, 220, 150), (240, 140, 80), (120, 80, 50)), ((30, 40, 80), (90, 70, 140), (20, 25, 40)),
+          ((200, 230, 250), (150, 190, 220), (230, 230, 225)), ((250, 200, 170), (230, 110, 120), (60, 90, 90)),
+          ((170, 220, 210), (60, 150, 170), (210, 190, 140)), ((120, 130, 140), (70, 80, 95), (55, 60, 50))]
+
+
+def scene(i: int, size: tuple[int, int]):
+    """A synthetic landscape: vertical sky gradient, a sun, two hill lines, a ground band."""
+    from PIL import Image, ImageDraw
+    top, low, ground = SCENES[i % len(SCENES)]
+    w, h = size
+    img = Image.new("RGB", size)
+    d = ImageDraw.Draw(img)
+    for y in range(h):
+        t = y / max(1, h - 1)
+        d.line([(0, y), (w, y)], fill=tuple(int(a + (b - a) * t) for a, b in zip(top, low)))
+    r, cx = h // 7, w * (0.2 + 0.6 * ((i * 37) % 10) / 10)
+    d.ellipse([cx - r, h * 0.35 - r, cx + r, h * 0.35 + r], fill=(255, 240, 210))
+    for k, shade in ((0, 0.75), (1, 0.55)):
+        base = h * (0.62 + 0.1 * k)
+        pts = [(x, base - h * 0.08 * (1 + ((x * (i + 3) // max(1, w // 7)) % 3))) for x in range(0, w + w // 7, w // 7)]
+        d.polygon([(0, h), *pts, (w, h)], fill=tuple(int(c * shade) for c in ground))
+    return img
 
 
 def _thumbs(n: int, size: tuple[int, int]) -> list[str]:
     """Storyboard thumbnails where the real ones live (served by the app: gradio_app.served_paths)."""
-    from PIL import Image, ImageDraw
     out = []
     for i in range(n):
         p = paths.scratch_dir("thumbs") / f"stub_{i:02d}.jpg"
-        img = Image.new("RGB", size, COLOURS[i % len(COLOURS)])
-        ImageDraw.Draw(img).text((size[0] // 12, size[1] // 10), f"{i + 1}", fill=(250, 250, 250))
-        img.save(p)
+        scene(i, size).save(p, quality=88)
         out.append(str(p))
     return out
 
 
-def _preview(path, seconds: int, size: str) -> None:
-    if shutil.which("ffmpeg"):
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s={size}:d={seconds}:r=24",
-                        "-pix_fmt", "yuv420p", str(path)], check=True)
-    else:
+def _preview(path, thumbs: list[str] | None, seconds: int, size: str) -> None:
+    """The preview: a slideshow of the thumbnails (2 s each) when `thumbs`, else a short test pattern."""
+    if not shutil.which("ffmpeg"):
         path.write_bytes(b"not a video")
+        return
+    if thumbs:
+        listing = path.with_suffix(".txt")
+        listing.write_text("".join(f"file '{t}'\nduration 2\n" for t in thumbs) + f"file '{thumbs[-1]}'\n")
+        src = ["-f", "concat", "-safe", "0", "-i", str(listing), "-vf", f"scale={size.replace('x', ':')},fps=24"]
+    else:
+        src = ["-f", "lavfi", "-i", f"testsrc2=s={size}:d={seconds}:r=24"]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *src, "-pix_fmt", "yuv420p", str(path)], check=True)
 
 
 def install(setattr: Callable, work_dir, n_shots: int = 2, delay: float = 0.0, big: bool = False):
@@ -52,7 +77,7 @@ def install(setattr: Callable, work_dir, n_shots: int = 2, delay: float = 0.0, b
     thumbs = _thumbs(n_shots, (320, 180) if big else (32, 18))
     cands = [Candidate(id=f"a{i:03d}", asset_id=f"a{i:03d}", kind="photo", thumb_path=t) for i, t in enumerate(thumbs)]
     preview = work_dir / "preview.mp4"
-    _preview(preview, 2 * n_shots if big else 1, "640x360" if big else "64x36")
+    _preview(preview, thumbs if big else None, 1, "640x360" if big else "64x36")
 
     def wait(progress, steps=("reading your photos", "finding the beats", "planning the cut", "rendering")):
         for i, msg in enumerate(steps):

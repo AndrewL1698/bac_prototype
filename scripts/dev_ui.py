@@ -24,15 +24,13 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def sample_media(data: Path) -> None:
-    """A demo album and a demo song, so the sample links show (silent song, flat-colour photos)."""
-    from PIL import Image
-
-    from stub_pipeline import COLOURS
+    """A demo album and a demo song, so the sample links show (silent song, synthetic landscapes)."""
+    from stub_pipeline import scene
     album = data / "demo" / "sample_album"
     if not album.exists():
         album.mkdir(parents=True)
-        for i, c in enumerate(COLOURS):
-            Image.new("RGB", (640, 360), c).save(album / f"IMG_{i:04d}.jpg")
+        for i in range(12):
+            scene(i, (640, 360)).save(album / f"IMG_{i:04d}.jpg")
     song = data / "demo" / "songs" / "Sample song.wav"
     if not song.exists():
         song.parent.mkdir(parents=True, exist_ok=True)
