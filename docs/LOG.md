@@ -424,3 +424,8 @@ Format:
 - Next: Colab run of `tests/test_app.py`, `tests/test_e2e_simple_ui.py` and full `pytest -q` before merge; then 24.1a.
 - Blockers: none.
 - Heads-up: the app's main page is now the simple flow; the full app (Advanced, Lab tabs) is at `<link>/lab`. API: `/generate`, `/recut`, `/export` unchanged on `/`; the lab's copies are `/lab_generate`, `/lab_recut`, `/lab_export`, plus `/open_run`. New pytest marker `e2e`; new requirements `pytest-playwright`, `playwright`.
+
+## 2026-12-02 12:09 ET | Andrew | phase 24.0 | branch phase-24-gradio-cleanup
+- Done: Colab tests on a CPU runtime (GPU quota used up): phase 24 files 5 passed, 5 skipped (no GPU: `test_app.py` and the e2e full flow), 1 failed: `test_lab_page` looked for tabs inside the closed Lab accordion (test bug, fixed in dac26b5 by opening it first). The lab and phone-width e2e tests now run without a GPU (ab7e8e7). Full `pytest -q` on CPU was still running at session end.
+- Next: on a GPU runtime: `tests/test_app.py`, `tests/test_e2e_simple_ui.py` (needs `python -m playwright install --with-deps chromium` and `scripts/make_fixtures.py`) and full `pytest -q`; post results on PR #19, then merge.
+- Blockers: Colab GPU quota.
