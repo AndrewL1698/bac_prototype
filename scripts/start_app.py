@@ -85,8 +85,9 @@ def start_tunnel(py: str, port: int, data_root: Path, user: str, deadline: float
         part.chmod(0o755)
         os.replace(part, CLOUDFLARED)
     log = data_root / "logs" / user / "tunnel.log"
+    state = None  # always launch once: status and log on Drive can be left over from a recycled runtime
     while time.time() < deadline:
-        if _job_state(data_root, user, "tunnel") != "running":  # quick tunnels from Colab IPs sometimes get a 429
+        if state != "running":  # relaunch when it exits: quick tunnels from Colab IPs sometimes get a 429
             subprocess.run([py, str(REPO / "scripts" / "run_job.py"), "--name", "tunnel", "--force", "--",
                             str(CLOUDFLARED), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
                            cwd=REPO, check=True, capture_output=True)
@@ -94,6 +95,7 @@ def start_tunnel(py: str, port: int, data_root: Path, user: str, deadline: float
         url = tunnel_url(log.read_text(errors="replace")) if log.exists() else None
         if url:
             return url
+        state = _job_state(data_root, user, "tunnel")
     return None
 
 
@@ -135,7 +137,8 @@ def main(argv: list[str] | None = None) -> int:
         print(".", end="", flush=True)
         time.sleep(2)
     print()
-    if url_file.exists() and not link_alive(url_file.read_text().strip()):
+    share = url_file.read_text().strip() if url_file.exists() else None
+    if share and not (share.startswith("https://") and link_alive(share)):  # http = local only: no share link made
         print("The gradio.live link does not answer (Gradio share links down? status.gradio.app). "
               "Starting a Cloudflare tunnel instead...")
         port = yaml.safe_load((REPO / "configs" / "default.yaml").read_text())["app"]["port"]
