@@ -417,3 +417,9 @@ Format:
 - Next: Andrew adds the new redirect URI in the Spotify Developer Dashboard.
 - Blockers: none.
 - Heads-up: config value `songpick.spotify.redirect_uri` changed; Spotify sign-in fails until the new URI is in the Spotify dashboard. Old clone URLs still work (GitHub redirects), but update your remote: `git remote set-url origin https://github.com/AndrewL1698/montage`. GitHub Pages still publishes from branch `phase-12-songpick` /docs: keep that branch until Pages is switched to `main`.
+
+## 2026-12-02 11:58 ET | Keshav | app start | branch claude/start-app-504-error-1e610c
+- Done: start_app link gave 504. Cause: Gradio's share-link relay was down (status.gradio.app "Share Links: Down"); the app answered 200 on the VM. `scripts/start_app.py` now probes the gradio.live link and, if dead, starts a Cloudflare quick tunnel (`tunnel` job, cloudflared downloaded to `/content/bin`) and prints a `trycloudflare.com` link; it retries when Cloudflare answers 429 (seen once from Colab). Tested end to end on Colab: link printed in ~30 s, login page loads through it. Unit test in `tests/test_songpick_modes.py`.
+- Next: merge; nothing to change in the notebook.
+- Blockers: none.
+- Heads-up: new background job name `tunnel` (start_app stops it with `app`). Connect Spotify only returns to `*.gradio.live`, so it does not work on a tunnel link.

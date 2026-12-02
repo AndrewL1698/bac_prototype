@@ -57,6 +57,7 @@ The app **sees** your media (CLIP embeddings, an aesthetic score, mood, tags, sh
    %run /content/bac_prototype/scripts/start_app.py
    ```
    Add `--branch <name>` to run a branch instead of `main`. It mounts Drive, syncs the code, installs requirements (first time), reads Secrets, stops any running app, starts the `app` job, and prints the link (about 1-2 minutes on a fresh runtime). The link is also saved to `montage_data/jobs/<you>/app.url`. Rerun the cell any time to restart the app; each restart gives a new link.
+   If the gradio.live link does not answer (Gradio share links down, see status.gradio.app), the cell starts a Cloudflare quick tunnel (`tunnel` job) and prints a `trycloudflare.com` link instead. Connect Spotify does not work on that link; upload a song.
 5. In the app: pick a demo album and song (or upload), type a brief, **Generate**. Give notes and **Recut**. **Export 1080p** when happy.
 
 Keep the Colab tab open while you use the app.

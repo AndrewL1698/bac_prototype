@@ -1,5 +1,5 @@
 """Phase 12 song-pick modes: release dates, age-scaled windows, and the Colab helpers they rely on
-(YouTube cookies secret, start_app branch switch). Pure Python: no network, no media."""
+(YouTube cookies secret, start_app branch switch and tunnel fallback). Pure Python: no network, no media."""
 
 from __future__ import annotations
 
@@ -138,3 +138,22 @@ def test_start_app_reexec_guard():
     assert start.needs_reexec(True, {}) is True
     assert start.needs_reexec(True, {start.REEXEC_ENV: "1"}) is False   # the re-run itself never loops
     assert start.needs_reexec(False, {}) is False
+
+
+def test_start_app_tunnel_fallback(monkeypatch):
+    start = _load("start_app")
+    log = ("ERR failed to request quick Tunnel: Post \"https://api.trycloudflare.com/tunnel\"\n"
+           "INF |  https://calm-river-1a2b.trycloudflare.com  |\n")
+    assert start.tunnel_url(log) is None                            # link printed, edge not connected yet
+    log += "INF Registered tunnel connection connIndex=0 protocol=quic\n"
+    assert start.tunnel_url(log) == "https://calm-river-1a2b.trycloudflare.com"
+
+    def answers(code):
+        def urlopen(url, timeout):
+            if code is None:
+                raise TimeoutError("timed out")
+            raise start.urllib.error.HTTPError(url, code, "", {}, None)
+        return urlopen
+    for code, alive in ((401, True), (504, False), (None, False)):  # login wall is alive; relay 504 / timeout is not
+        monkeypatch.setattr(start.urllib.request, "urlopen", answers(code))
+        assert start.link_alive("https://x.gradio.live") is alive
