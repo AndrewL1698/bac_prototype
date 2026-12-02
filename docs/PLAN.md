@@ -112,6 +112,7 @@ Extension (2 weeks, see ROADMAP.md)
 | 13a. Beat This! mirror | Keshav | phase-13-beat-this-mirror | 2026-11-05 | PR #4; checkpoint cached on Drive; HF mirror upload pending (needs an HF write token) |
 | 15. Photo-album importance (CUFED; spec 15_cufed.md) | Shiven | phase-15-cufed-eval | 2026-11-10 | Track 2; days 1-3 merged (PR #6); days 4-7 done: photo ranker deployed (CUFED tau 0.305 vs 0.079), PR #10; days 8-10 optional |
 | 12.9 sentiment match from audio (MERT head); then 12.10 "why this song" | Andrew | phase-12-sentiment | 2026-11-18 | Track 1 |
+| 24.1a My montages backend (gallery, uploads on Drive, endpoints, auth) | Andrew | phase-24-gallery | 2026-12-02 | JSON store instead of SQLite (see Decisions when done) |
 
 ## Decisions
 
