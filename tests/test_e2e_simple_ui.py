@@ -7,6 +7,7 @@ chromium`). Only the full flow needs a GPU and FFmpeg; the lab and phone-width c
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -129,9 +130,10 @@ def test_everyday_flow(app_url, fixtures, page):
 def test_lab_page(app_url, page):
     from playwright.sync_api import expect
     page.goto(app_url + "/lab")
+    expect(page.get_by_role("button", name=re.compile("^Advanced"))).to_be_visible()
+    page.get_by_role("button", name=re.compile("^Lab")).click()  # a closed accordion renders its tabs on open
     for tab in ("Under the hood", "Compare", "Rate"):
-        expect(page.get_by_role("tab", name=tab)).to_be_attached()
-    expect(page.get_by_text("Advanced", exact=True)).to_be_visible()
+        expect(page.get_by_role("tab", name=tab)).to_be_visible()
 
 
 @pytest.mark.e2e
