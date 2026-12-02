@@ -373,6 +373,16 @@ Format:
 - Blockers: none
 - Heads-up: new config key `music.beat_this.timeout_s`; `FullAnalysis` gains `beat_this_tried` (old caches default to False, so librosa-cached songs are redone once when Beat This! loads, as before). PR #8 edits the same `analyze_song` reuse check: keep both conditions.
 
+## 2026-11-17 15:30 ET | Shiven | phase 15 | branch phase-15-personalize
+- Done: days 8-10, personalization from Keep/Remove (spec 15 section 6). `montage/importance/personalize.py` records each recut's pins and excludes as per-session embedding sums in `DATA_ROOT/prefs/<user>.json` and nudges importance toward shots like the kept ones and away from shots like the removed ones, within each modality; `pipeline.recut` records, `pipeline.plan_edit` applies (EDL note "personalized from N kept/removed shots"); failures only log a warning. `python -m montage.importance.personalize --show` / `--reset`. Offline check `training/importance/evaluate_personalize.py` (simulated user on CUFED, same event type vs unrelated control, beta_max sweep). Tests: `tests/test_personalize.py`, `tests/test_personalize_eval.py`, plus a GPU pipeline test for recut.
+- Next: on Colab, the `personalize_eval` job, then set `importance.personalize.beta_max` (or `enabled: false`) from its recommendation; full `pytest -q` incl. the GPU pipeline test; PR after #10 merges.
+- Blockers: none.
+- Heads-up: `pipeline.plan_edit` has a new `personalize=True` argument (eval grids pass False); new config `importance.personalize` (+ `.eval`); new Drive folder `prefs/`. Until this branch merges nothing changes on main.
+
+## 2026-11-17 15:00 ET | Shiven | phase 15 | branch phase-15-personalize
+- Done: `personalize_eval` on Colab at a48ad43: recommended beta_max 0.3 (the default already): +0.023 tau for a user editing albums of the same event type (95% CI +0.017 to +0.031, 76% of albums better), -0.006 for an unrelated user (CI -0.013 to +0.000); 0.5 gains +0.038 but costs -0.023 for an unrelated user. RESULTS.md section "Personalization from Keep/Remove (phase 15)". Full `pytest -q` on Colab: 194 passed, 70 skipped.
+- Next: PR (builds on #10).
+- Blockers: none.
 ## 2026-11-18 01:07 ET | Andrew | phase 12.8 | branch phase-12-vibe
 - Done: PR #9 review items. Keshav: full `pytest -q` on Colab (below); CLAUDE.md section 11 now lists the Last.fm and MusicBrainz tag lookups. Shiven: `vibe_clip` and `vibe_mood` are rank-normalized over the scored songs before mixing (S2, S3); the album mood is recalibrated on the 133 CUFED event albums + our albums with the new `scripts/calibrate_album_mood.py` (S1). Merged main twice (PLAN conflicts only; kept every row and decision from main).
 - Done: app test on Colab T4. "Best vibe fit" gave Summer Trip and an upload of sedona_1 the same shortlist. Measured why: all three of our albums are photos from one trip (CLIP cos 0.98), while CUFED event albums get different songs (Birthday: party/danceable; Protest: aggressive/angry; Wedding: lovesong/mellow). Table in RESULTS.md. The calibration stays; centering the album CLIP embedding was measured and not adopted (PLAN decision).
@@ -400,6 +410,12 @@ Format:
 - Next: with `ANTHROPIC_API_KEY`: `test_why_live` and the smoke claude check. App test with the YouTube box ticked (Andrew). Andrew's call: weight valence lower in the audio match or raise `w_sent` (RESULTS). Then merge #15, then #16.
 - Blockers: no `ANTHROPIC_API_KEY` / `YOUTUBE_COOKIES` in Colab Secrets yet.
 - Heads-up: Colab gotchas: (1) the shared song cache on Drive holds fields from the phase 14 branch; `main` crashes on those songs until a `load_cached` fix like 4742b12 merges. (2) Two processes compiling librosa's numba code at once can corrupt numba's on-disk cache, after which every song analysis segfaults (on `main` too); fix: delete `*.nbi`/`*.nbc` under the librosa package. Run heavy jobs one at a time. (3) `smoke_models.py` mert check failed on `main` with transformers 5.22 (fixed in #15). (4) `colab_bootstrap.py` crashes when the runtime has no GPU (nvidia-smi missing).
+
+## 2026-12-01 15:45 ET | Shiven | phase 15 | branch phase-15-personalize
+- Done: PR #14 review (Keshav): personalization is off by default (`importance.personalize.enabled: false`) and records nothing while off, since everyone on one share link is one user. Tests: off by default records and changes nothing; the GPU pipeline test checks a recut with defaults stores nothing, then enables it. Merged main (PLAN: kept every row and decision, phase 15 checklist updated: days 1-3 and 4-7 merged).
+- Next: Colab `pytest -q` on the merged branch, then merge.
+- Blockers: none.
+- Heads-up: `importance.personalize.enabled` now defaults to false; nothing changes for anyone unless they turn it on.
 ## 2026-11-25 ET | Andrew | phase 24 | branch phase-24-simple-ui-docs
 - Done: docs for a simpler, calmer everyday UI (no code): new `docs/spec/24_simple_ui.md`, ROADMAP section F6, PLAN phase 24 (24.0 / 24.1 / 24.2), a Current work row and a Decision. Stages: 24.0 Gradio cleanup (3-step flow at `/`, today's full app as the team lab at `/lab`, Print Table look kept but calmer, labels unchanged); 24.1 React (TypeScript) frontend on `@gradio/client` served from the same VM and share link, with popup Spotify sign-in; 24.2 FastAPI + React only on a trigger (spec 24 section 7).
 - Next: Track 4 (Keshav) reviews the PR; then 24.0 on a new branch. In 24.1, CLAUDE.md's repo map and README gain `web/`.
