@@ -1,7 +1,7 @@
 """Phase 24.1a acceptance: My montages (spec 24 sections 6.1 and 9), with the pipeline stubbed.
 
-The gallery tests run anywhere. The app tests launch the Gradio app in this process and drive it with
-gradio_client; they need gradio and FFmpeg (for a tiny real preview video) but no GPU.
+The gallery tests run anywhere. The app tests launch the Gradio app in this process (conftest.launch) and drive it
+with gradio_client; they need gradio and FFmpeg (for a tiny real preview video) but no GPU.
 """
 
 from __future__ import annotations
@@ -9,81 +9,14 @@ from __future__ import annotations
 import os
 import secrets
 import shutil
-import socket
-import subprocess
 import threading
 import wave
-from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from conftest import have_ffmpeg
 from montage import cache, paths
 from montage.types import UserError
-
-
-@pytest.fixture
-def stub_pipeline(fresh_root, tmp_path, monkeypatch):
-    """generate/recut/export write a real session, EDL and run folder without touching models or media."""
-    from PIL import Image
-
-    from montage import pipeline
-    from montage.director.rules import plan_from_rules
-    from montage.types import EDL, Candidate, Excerpt, RunResult, Shot, ShotScores
-
-    thumb = tmp_path / "thumb.jpg"
-    Image.new("RGB", (32, 18), (200, 30, 30)).save(thumb)
-    cands = [Candidate(id=f"a00{i}", asset_id=f"a00{i}", kind="photo", thumb_path=str(thumb)) for i in range(2)]
-    preview = tmp_path / "preview.mp4"
-    if have_ffmpeg():
-        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=64x36:d=1", "-pix_fmt", "yuv420p",
-                        str(preview)], check=True)
-    else:
-        preview.write_bytes(b"not a video")
-
-    def cut(s):
-        run_id = paths.new_run_id()
-        plan = plan_from_rules(s.notes_history[-1] if s.notes_history else "")
-        scores = ShotScores(importance=0, mood=0, director=0, unary_total=0, pairwise_in=0)
-        shots = [Shot(slot_idx=i, start=2.0 * i, end=2.0 * (i + 1), frame_start=60 * i, frame_end=60 * (i + 1),
-                      candidate_id=c.id, asset_id=c.asset_id, kind="photo", src_in=None, src_out=None,
-                      framing="native", kenburns=None, scores=scores, reason="stub") for i, c in enumerate(cands)]
-        edl = EDL(run_id=run_id, created=datetime.now(), system="full", seed=0, fps=30, width=64, height=36,
-                  song_hash="x", excerpt=Excerpt(song_start=0, song_end=4, fade_out=1), plan=plan, shots=shots,
-                  total_cost=0)
-        rd = paths.run_dir(run_id)
-        paths.atomic_write(rd / "edl.json", edl.model_dump_json())
-        cache.write_json(rd / "meta.json", {"session_id": s.session_id, "song_path": s.song_path})
-        shutil.copy(preview, rd / "preview.mp4")
-        s.plan_history.append(plan)
-        s.runs.append(run_id)
-        pipeline.save_session(s)
-        res = RunResult(run_id=run_id, edl_path=str(rd / "edl.json"), video_path=str(rd / "preview.mp4"),
-                        preview=True, editor_note="stub note", timings={}, fallbacks=[])
-        paths.atomic_write(rd / "result.json", res.model_dump_json())
-        return res
-
-    def generate(media_paths, song_path, brief, **_):
-        s = pipeline.Session(session_id=f"test_{secrets.token_hex(4)}", media_paths=list(media_paths),
-                             song_path=song_path, asset_ids=[c.asset_id for c in cands], song_hash="x")
-        return cut(s)
-
-    def recut(session_id, note=None, **_):
-        s = pipeline.load_session(session_id)
-        if note:
-            s.notes_history.append(note)
-        return cut(s)
-
-    def export(run_id, **_):
-        return str(shutil.copy(preview, paths.run_dir(run_id) / "video.mp4"))
-
-    for name, fn in (("generate", generate), ("recut", recut), ("export", export)):
-        monkeypatch.setattr(pipeline, name, fn)
-    monkeypatch.setattr(pipeline, "state", lambda s, progress=None: SimpleNamespace(
-        media=SimpleNamespace(candidates=cands), music=SimpleNamespace(tempo=120.0)))
-    return pipeline
 
 
 def _wav(path, seconds=1):
@@ -223,36 +156,14 @@ def test_delete_keeps_shared_uploads_and_demo(stub_pipeline, fresh_root, tmp_pat
 # ---------- the app's endpoints ----------
 
 @pytest.fixture
-def launch(stub_pipeline):
-    """launch(locked=False, auth=None) -> url of an in-process app on a free port."""
-    pytest.importorskip("gradio")
-    if not have_ffmpeg():
-        pytest.skip("needs FFmpeg for the stub preview video")
-    from montage.app.gradio_app import build_app, served_paths
-    demos = []
-
-    def start(locked=False, auth=None):
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        demo = build_app(locked=locked)
-        demo.queue(default_concurrency_limit=1)
-        allowed, blocked = served_paths()
-        demo.launch(server_name="127.0.0.1", server_port=port, prevent_thread_lock=True, quiet=True,
-                    allowed_paths=allowed, blocked_paths=blocked, auth=auth)
-        demos.append(demo)
-        return f"http://127.0.0.1:{port}"
-
-    yield start
-    for d in demos:
-        d.close()
-
-
-@pytest.fixture
 def uploads(tmp_path):
     from gradio_client import handle_file
     media = _files(tmp_path / "upload", [f"IMG_{i:04d}.jpg" for i in range(3)])
     return [handle_file(p) for p in media], handle_file(_wav(tmp_path / "upload" / "Road Trip.wav"))
+
+
+# positions in a gradio_client result (it leaves out State and Button outputs): the saved montage's id, then the cut JSON
+MID, CUT = 15, 16
 
 
 def _generate(client, uploads, brief="warm", api="/generate"):
@@ -268,7 +179,7 @@ def test_generate_saves_and_lab_does_not(launch, uploads, stub_pipeline):
     out = _generate(client, uploads)
     assert out[0] and "shots" in out[1]  # the generate contract still leads
     [tile] = client.predict(api_name="/list_montages")
-    assert out[-1] == tile["id"] and tile["song"] == "Road Trip"
+    assert out[MID] == tile["id"] == out[CUT]["montage_id"] and tile["song"] == "Road Trip"
     s = stub_pipeline.session_for_run(gallery.get(tile["id"]).latest_run)
     assert all(p.startswith(str(gallery.uploads_dir())) for p in [*s.media_paths, s.song_path])
     assert sorted(os.path.basename(p) for p in s.media_paths) == ["IMG_0000.jpg", "IMG_0001.jpg", "IMG_0002.jpg"]
@@ -285,7 +196,7 @@ def test_open_after_recycle_recut_export(launch, uploads, stub_pipeline):
 
     from montage.app import gallery
     url = launch()
-    mid = _generate(Client(url, verbose=False), uploads, brief="sunset")[-1]
+    mid = _generate(Client(url, verbose=False), uploads, brief="sunset")[MID]
     first = gallery.get(mid).latest_run
     stub_pipeline._states.clear()  # a recycled runtime: nothing in memory, a new browser session
     client = Client(url, verbose=False)
@@ -302,7 +213,7 @@ def test_regenerate_rename_delete(launch, uploads, stub_pipeline, tmp_path):
 
     from montage.app import gallery
     client = Client(launch(), verbose=False)
-    mid = _generate(client, uploads)[-1]
+    mid = _generate(client, uploads)[MID]
     new_song = _wav(tmp_path / "upload" / "Calm.wav", seconds=2)
     out = client.predict(mid, handle_file(new_song), "", "calm", api_name="/regenerate")
     assert out[-3:-1] == ("Calm", "calm")
@@ -315,7 +226,7 @@ def test_regenerate_rename_delete(launch, uploads, stub_pipeline, tmp_path):
 def test_locked_share_link_refuses(launch, uploads):
     from gradio_client import Client
     client = Client(launch(locked=True), verbose=False)
-    mid = _generate(client, uploads)[-1]  # still saves
+    mid = _generate(client, uploads)[MID]  # still saves
     for args, api in (((), "/list_montages"), ((mid,), "/open_montage")):
         with pytest.raises(Exception, match="APP_PASSWORD"):
             client.predict(*args, api_name=api)

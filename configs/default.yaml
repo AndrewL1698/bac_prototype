@@ -331,6 +331,9 @@ app:
   port: 7860
   share: true
   default_seed: 0
+  # 24.1b: serve the React app (web/dist) at /, /new, /m/<id> and move the everyday Gradio page to /simple.
+  # Off until the React app is fully tested; off (or no web/dist build) = today's Gradio app at /.
+  react_ui: false
 
 eval:
   beat_tol_s: 0.07
