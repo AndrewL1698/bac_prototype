@@ -1,7 +1,7 @@
 """Phase 24.0 acceptance: the everyday page `/` and the team lab `/lab` (spec 24 section 9).
 
-The browser tests drive the real app on synthetic fixtures (Colab: GPU, FFmpeg, chromium via
-`playwright install --with-deps chromium`). They select by role, label or elem_id, never by Gradio's class names.
+The browser tests drive the real app on synthetic fixtures (Colab; chromium via `playwright install --with-deps
+chromium`). Only the full flow needs a GPU and FFmpeg; the lab and phone-width checks run on CPU. They select by role, label or elem_id, never by Gradio's class names.
 """
 
 from __future__ import annotations
@@ -52,8 +52,6 @@ def test_sample_links_with_demo_media(fresh_root):
 @pytest.fixture(scope="module")
 def app_url(fixtures, tmp_path_factory):
     pytest.importorskip("pytest_playwright")
-    if not gpu_available():
-        pytest.skip("no GPU")
     root = tmp_path_factory.mktemp("e2e")
     data = root / "data"
     album = data / "demo" / "fixtures_album"
@@ -90,6 +88,8 @@ def _video_src(page) -> str:
 @pytest.mark.gpu
 @pytest.mark.media
 def test_everyday_flow(app_url, fixtures, page):
+    if not gpu_available():
+        pytest.skip("no GPU: the flow runs the real pipeline")
     from playwright.sync_api import expect
     page.goto(app_url + "/")
     generate = page.get_by_role("button", name="Generate")
@@ -126,8 +126,6 @@ def test_everyday_flow(app_url, fixtures, page):
 
 
 @pytest.mark.e2e
-@pytest.mark.gpu
-@pytest.mark.media
 def test_lab_page(app_url, page):
     from playwright.sync_api import expect
     page.goto(app_url + "/lab")
@@ -137,8 +135,6 @@ def test_lab_page(app_url, page):
 
 
 @pytest.mark.e2e
-@pytest.mark.gpu
-@pytest.mark.media
 def test_phone_width(app_url, page):
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(app_url + "/")
