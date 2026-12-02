@@ -72,22 +72,16 @@ def aesthetic():
 
 @check("mert")
 def mert():
+    """Through the app's own feature code (montage.music.emotion), which copes with newer transformers."""
     import numpy as np
-    import torch
-    from transformers import AutoModel, Wav2Vec2FeatureExtractor
-    cfg = get_config().music.emotion
-    model = AutoModel.from_pretrained(cfg.model, trust_remote_code=True, revision=cfg.revision).eval()
-    fe = Wav2Vec2FeatureExtractor.from_pretrained(cfg.model, trust_remote_code=True, revision=cfg.revision)
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
-    model.to(dev)
-    sr = fe.sampling_rate
-    x = fe(np.random.randn(5 * sr).astype(np.float32) * 0.1, sampling_rate=sr, return_tensors="pt")
-    with torch.no_grad():
-        out = model(**{k: v.to(dev) for k, v in x.items()}, output_hidden_states=True)
-    hs = out.hidden_states
-    assert len(hs) == 13 and hs[-1].shape[-1] == 768, f"{len(hs)} states, shape {tuple(hs[-1].shape)}"
     import transformers
-    return f"13 x {tuple(hs[-1].shape)} transformers {transformers.__version__}"
+
+    from montage.music.emotion import mert_available, mert_window_features
+    sr = get_config().music.mert_sr
+    feats = mert_window_features(np.random.randn(2, 5 * sr).astype(np.float32) * 0.1)
+    assert feats.shape == (2, 13, 768), f"features {feats.shape}"
+    head = "found" if mert_available() else "MISSING (weights/emotion_head.pt)"
+    return f"2 x 13 x 768, emotion head {head}, transformers {transformers.__version__}"
 
 
 @check("beat_this")
@@ -97,12 +91,33 @@ def beat_this():
     fx = REPO / "tests" / "fixtures"
     truth = json.loads((fx / "truth.json").read_text())["click_120.wav"]
     import torch
-    f2b = File2Beats(checkpoint_path="final0", device="cuda" if torch.cuda.is_available() else "cpu", dbn=False)
+
+    from montage.music.beats import ensure_checkpoint
+    ckpt, source = ensure_checkpoint()   # sha256-verified Drive copy (fetched from mirror/upstream if missing)
+    f2b = File2Beats(checkpoint_path=str(ckpt), device="cuda" if torch.cuda.is_available() else "cpu", dbn=False)
     beats, downbeats = f2b(str(fx / "click_120.wav"))
     tb = np.array(truth["beats"])
     hit = np.mean([np.min(np.abs(tb - b)) < 0.03 for b in beats]) if len(beats) else 0
     assert hit >= 0.95 and len(downbeats) > 0, f"hit {hit:.2f}, {len(downbeats)} downbeats"
-    return f"{len(beats)} beats, {hit:.0%} within 30 ms, {len(downbeats)} downbeats"
+    return f"{len(beats)} beats, {hit:.0%} within 30 ms, {len(downbeats)} downbeats; checkpoint from {source}"
+
+
+@check("beat_this_sources")
+def beat_this_sources():
+    """Every configured download source still serves the checkpoint (first 1 KB), so a dead mirror
+    or host is noticed before a fresh Drive needs it."""
+    from scripts.mirror_beat_this import probe
+    cfg = get_config().music.beat_this
+    bad, ok = [], []
+    for s in cfg.sources:
+        url = s.format(name=cfg.checkpoint)
+        try:
+            probe(url)
+            ok.append(url.split("/")[2])
+        except Exception as e:  # noqa: BLE001
+            bad.append(f"{url.split('/')[2]}: {e}")
+    assert not bad, "; ".join(bad)
+    return f"{len(ok)} sources ok ({', '.join(ok)})"
 
 
 @check("yunet")
@@ -155,7 +170,7 @@ def ffmpeg():
     return f"30 frames ok; zscale {'yes' if zs else 'no'}, tonemap {'yes' if tm else 'no'}"
 
 
-CHECKS = [clip, aesthetic, mert, beat_this, yunet, claude, ffmpeg]
+CHECKS = [clip, aesthetic, mert, beat_this, beat_this_sources, yunet, claude, ffmpeg]
 
 
 def main(argv: list[str] | None = None) -> int:

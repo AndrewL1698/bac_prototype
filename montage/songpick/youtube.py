@@ -14,6 +14,7 @@ against Spotify's track length when it is known.
 
 from __future__ import annotations
 
+import filecmp
 import logging
 import os
 import re
@@ -168,6 +169,16 @@ def serve_copy(path: Path | str) -> Path:
     out = out_dir / src.name
     shutil.copy2(src, out)
     return out
+
+
+def cached_original(path: Path | str) -> Path | None:
+    """The cached song a played copy came from (same name and bytes), else None. Gradio copies the files it plays
+    into its own temp folder, so the copy's folder says nothing; its name is still `<video_id>.m4a`."""
+    p = Path(path)
+    if p.suffix != ".m4a" or not VIDEO_ID_RE.match(p.stem):
+        return None
+    src = audio_path(p.stem)
+    return src if src.exists() and filecmp.cmp(src, p, shallow=False) else None
 
 
 def fetch_audio(video_id: str) -> Path:

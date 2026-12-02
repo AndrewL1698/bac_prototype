@@ -209,6 +209,13 @@ Format:
 - Next: team review of ROADMAP.md.
 - Blockers: none.
 
+## 2026-11-05 04:35 ET | Keshav | phase 13 (Beat This! mirror) | branch phase-13-beat-this-mirror (pushed, no PR yet)
+- Done: found why Beat This! never ran after 2026-10-27. Its checkpoint host returned HTTP 500 and no copy was ever saved on Drive, so every run used librosa beats. Song analyses cached during the outage also kept librosa beats for good, because the cache was redone when the emotion source changed but not the beat source. The host works again, and the checkpoint is now cached on Drive (`weights/beat_this-final0.ckpt`, sha256 checked).
+- Done (code): `ensure_checkpoint()` takes the Drive copy, then the torch hub cache, then each `music.beat_this.sources` entry in order; every copy must match the sha256 in config. A failed load retries after `retry_s` (it used to fail for the life of the process). Song analyses cached with librosa beats are redone once Beat This! loads. Smoke checks `beat_this` (shows which source was used) and `beat_this_sources` (probes each URL). New `scripts/mirror_beat_this.py --check | --cache | --upload <hf repo>`. `test_app` ignores the app password saved in montage_env.sh and always stops its server.
+- Tests (Colab L4): full `pytest -q` 131 passed, 8 skipped (API key, timing), 3 errors in test_app (the saved app password turned on login; fixed, then test_app 4 passed). Music + mirror tests 26 passed with the cache fix. Smoke: beat_this PASS (99% within 30 ms on click_120), beat_this_sources PASS. Local: 78 passed.
+- Next: publish the Hugging Face mirror (needs an HF account and a write token): `python scripts/mirror_beat_this.py --upload <user>/beat-this-mirror`, then put the printed pinned URL first in `music.beat_this.sources`. Open the PR when Keshav says so.
+- Blockers: HF write token for the mirror upload.
+- Heads-up: new config section `music.beat_this` (checkpoint, sha256, sources, retry_s; required in `MusicCfg`). Songs cached with librosa beats are re-analyzed once, on the first run where Beat This! loads. No schema changes.
 ## 2026-11-05 03:35 ET | Keshav | phase 13 (render cache) | branch phase-13-render-cache
 - Done: per-shot render cache (Track 4, ROADMAP item 7), spec `docs/spec/13_render_cache.md`. New `montage/render/shot_cache.py`. `render_edl` now reuses encoded shots whose key (source hash, in-point, length, framing, Ken Burns, face, size, CRF, render config) is unchanged, encodes a shot used twice only once, and caches the AAC song excerpt (keyed on the hash of the song file actually rendered, not the EDL's song_hash). Files are written atomically and LRU-pruned. Turning `render.shot_cache.enabled` off gives the old behavior.
 - Tests: `tests/test_render_cache.py` passes locally (12 tests, media included). Full `pytest -q` locally: 96 passed, 11 failed; the same 11 fail on a clean copy of main on this laptop (librosa and scenedetect not installed locally, HDR fixture not flagged HDR). Colab A100 (commit 6f2d44f): full `pytest -q` 140 passed, 8 skipped (7 need ANTHROPIC_API_KEY, 1 timing test that runs only with MONTAGE_TIMING=1), 0 failed.
@@ -234,6 +241,12 @@ Format:
 - Blockers: Track 1 ownership not agreed yet. YouTube may block downloads from Colab IPs ("confirm you're not a bot"); upload is the fallback.
 - Heads-up (branch only): schemas `ListeningEvent` (+source, duration_ms), new `TopTrack`, `TrackCandidate` (+duration_ms, sources), `SongPick` (+sources). New config `songpick.w_sources`, `songpick.spotify.*`, `songpick.youtube.*`. New requirements `yt-dlp[default]>=2025.10.22`, `requests>=2.31`. New pytest marker `network`. The bootstrap passes the optional Colab Secret `SPOTIFY_CLIENT_ID`.
 
+## 2026-11-08 02:47 ET | Keshav | app UI redesign + exclude fix | branch claude/montage-ui-design-critique-1fa16d (PR #2)
+- Done: design critique of the Gradio app, then three commits. (1) Layout: preview is output-only, Generate under the brief, Upload/Demo toggles so a demo album can't silently override uploads, Recut/Export disabled until a cut exists. (2) Restyle: new `montage/app/theme.py` (warm graphite + soft apricot, dark in every OS mode, Geist / Geist Mono); editor workspace with Media / program monitor / Director panels, a timeline strip with mono timecodes and pinned/out marks, a readout strip (tempo, shots, length, director), a shot inspector that keeps the "why" after pinning, and Under the hood / Compare / Rate moved into a collapsed Lab drawer. Progress shows on the monitor only. `PRODUCT.md`, `DESIGN.md` and `.impeccable/` record the design. (3) Fix: excluding a shot now also drops overlapping windows of the same video and near-duplicate photos (`pipeline.expand_excluded`), so excluded footage no longer comes back on Recut.
+- Tests: local `pytest -q -m "not gpu and not media and not api"`: 82 passed, 1 skipped (incl. new `test_expand_excluded_covers_same_footage`). App run on Colab A100 from the branch code on the "Summer Trip (picked)" demo album. Full GPU/media suite (`tests/test_app.py` etc.) not yet run on these commits.
+- Next: teammate review of PR #2; full `pytest -q` on Colab before merging.
+- Blockers: none.
+- Heads-up: `/generate` and `/recut` keep their first 11 outputs (new outputs appended). `montage/app/gradio_app.py` is largely rewritten: Andrew's `phase-12-songpick` branch adds a panel there, so expect a merge conflict; the song-pick panel would fit in the Media panel. No schema or config changes.
 ## 2026-11-07 ET | Andrew | planning (2-week re-scope) | branch main
 - Done: re-scoped the extension to 4 people x 2 weeks and reframed the product as an **automatic montage maker** (one click; brief and notes optional; no timeline editor; a simple "My montages" gallery). ROADMAP.md rewritten; PLAN.md goal, tracks, phases, cut order and decisions updated; CLAUDE.md §1 and README intro updated.
   - Song pick has three modes: Connect Spotify (songs played in the past year, released near the photos' median date), best vibe fit, full export upload.
@@ -241,6 +254,14 @@ Format:
 - Next: agree track owners; update `docs/spec/12_songpick.md` on `phase-12-songpick` for the release-date and best-vibe modes; Track 3 checks contrastive dataset access by day 3.
 - Blockers: track owners not agreed.
 - Heads-up: scope change. Phases 14 (temporal emotion), 16 (people-aware), 19 (learned preferences), 20 (9:16/variable length), 21 (FastAPI + timeline editor) are dropped. New phases 22 (contrastive model) and 23 (gallery). No code, schema or config changes.
+
+## 2026-11-08 01:45 ET | Keshav | phase 17 (story order) | branch phase-17-story-order (PR)
+- Done: story order is the default. Rules director: chronological unless the brief asks for another order (shuffle, mix it up, random order, ...). Claude prompt says the same, and adds segments only when the brief names a part of the song. New planner term `planner.w_timeline` 4.0 (slot j draws from the same fraction of the album by capture-time rank): the old pairwise term alone left cuts out of order. Event coverage term dropped (not needed, see PLAN Decisions). Specs 05 and 06, PLAN, README, RESULTS updated.
+- Tests: local 82 passed, 1 skipped (no GPU/media/API marks). Colab A100 full `pytest -q` with the API key: 148 passed, 1 skipped (timing opt-in), 1 failed: `test_9a.py::test_note_faster_adds_shots` (18 -> 18 shots after "faster"). It fails the same way on main; it was skipped in earlier runs that had no API key. Not fixed here.
+- Results: story order (Kendall tau vs capture time) -0.07 on main today -> 0.66-0.72 (Claude plans) / 0.90 (rules plans); mood coupling 0.49 -> about 0.39. Recut timing on the real demo album (phase 13 follow-up): cold render 22.7 s, recut with one shot excluded 11.2 s (21 of 47 shots reused). Both in RESULTS.md.
+- Next: teammate review of the PR. Fix or rewrite test_note_faster_adds_shots (pre-existing). Open the PR for `phase-13-beat-this-mirror` (pushed 2026-11-05, no PR): main still uses librosa beats for songs cached during the Beat This! outage (the demo album run reported `beats:librosa`), and that branch fixes it.
+- Blockers: none.
+- Heads-up: new config key `planner.w_timeline` (required in `PlannerCfg`). Default plans are now chronological; the unpushed branch `claude/alternative-ai-models-6ab256` has a `director_compare` check ("defaults" case) expecting not chronological: flip it before merging. No schema changes.
 
 ## 2026-11-08 18:20 ET | Andrew | phase 12 | branch phase-12-songpick (PR)
 - Done: fixes from the first Colab test, and the three song-pick modes from the Nov 7 roadmap.
@@ -263,6 +284,29 @@ Format:
 - Blockers: none.
 - Heads-up: the YouTube audio cache is never an allowed Gradio path (CLAUDE.md §11).
 
+## 2026-11-10 ET | Andrew | phase 12.8 | branch phase-12-vibe
+- Done: stage A song-vibe match (Track 1, ML #1), spec 12 section 6b.
+  - `montage/songpick/vibe.py`: album side from the editor's cached ingest + features (pooled CLIP embedding per asset; absolute mood from the raw CLIP mood poles), song side from tags (CLIP text prompt ensemble + a hand-set tag valence/arousal lexicon `configs/tag_mood.tsv`). vibe = mean of the CLIP match and the mood match; untagged songs get the median.
+  - `montage/songpick/tags.py`: Last.fm track/artist tags (new optional Colab Secret `LASTFM_API_KEY`), MusicBrainz artist tags for the gaps (no key, 1 request/s, capped). Names only leave the machine; tags are cached in memory only.
+  - `pick.suggest(vibe_scorer=...)`: the vibe orders all three modes (`alpha_by_mode`); release eligibility unchanged. The app's Suggest songs computes the photos' mood (so Generate is warm afterwards) and shows the tags in each reason.
+- Tests: `tests/test_songpick_vibe.py` (19 local + 1 gpu + 1 network) and the existing song-pick tests: 102 pass locally, 2 skipped; the live MusicBrainz lookup passes from the laptop.
+- Next: Colab (Andrew): add the `LASTFM_API_KEY` secret, start the app from `phase-12-vibe`, calibrate `songpick.vibe.album_mood_scale` on the demo + eval albums (currently a guess, 2.0), run the gpu/network tests and full `pytest -q`, try a party vs a calm album in all three modes; RESULTS.md table; PR. Then 12.9 (MERT sentiment on fetched audio).
+- Blockers: none.
+- Heads-up: schemas: `TrackCandidate` gains `vibe_clip`, `vibe_mood`, `valence`, `arousal`, `tags`; `SongPick` gains `album_valence`, `album_arousal` (all optional). Config: new `songpick.vibe.*`; `songpick.alpha` removed (now `songpick.vibe.alpha_by_mode`). New file `configs/tag_mood.tsv`. Bootstrap passes the optional Colab Secret `LASTFM_API_KEY`.
+
+## 2026-11-11 ET | Andrew | phase 12.8 | branch phase-12-vibe
+- Done: calibrated the album mood on Colab (demo Summer Trip + eval sedona_1/2). Raw arousal is negative on all three, so the album mood now subtracts a center before the scale: new config key `songpick.vibe.album_mood_center {valence 0.28, arousal -1.53}`, `album_mood_scale {valence 1.0, arousal 0.6}`. Summer Trip reads energetic, sedona_1 warm and calm, sedona_2 melancholic.
+- Tested on Colab (A100): song-pick + hygiene tests 96 passed, 1 skipped (incl. the live Last.fm/MusicBrainz lookup). In the app, Summer Trip and sedona_1 get different suggestions.
+- Next: PR for 12.8 stage A (merged main into the branch; full `pytest -q` on Colab before merging). Then tune the vibe scoring and 12.9 (MERT valence/arousal on the fetched audio).
+- Blockers: none.
+- Heads-up: new config key `songpick.vibe.album_mood_center`.
+- Results: calibration table in RESULTS.md (phase 12.8 section).
+## 2026-11-10 01:49 ET | Keshav | app UI: Print Table look + Revise panel | branch claude/montage-ui-design-critique-1fa16d (PR #2)
+- Done: (1) Revise loop in one panel, in task order: print strip, Selected shot (with why), Note for the editor, Changes with Recut first. Pin/Exclude became Keep/Stop keeping and Remove/Put back; pending changes listed live with "Recut · N changes"; the note clears after a recut; "Put back removed shots" undoes removals after a recut. (2) Print Table look, picked in an Impeccable direction round: neutral black, white text, one signal red; Archivo with tabular figures; timeline shots are white instant prints with a state cell in the bottom margin. Themed error/empty states; Gradio footer hidden. (3) Merged main (phase 12) into the PR: the "Pick a song for me (Spotify)" accordion now sits in the Media panel; "Use this song" switches the song source to Upload so the picked song shows. (4) Planner error now ends "Put back at least one shot, then recut."
+- Tests: Colab A100 full `pytest -q` on the merged commit ee03dd5: 215 passed, 8 skipped (7 need ANTHROPIC_API_KEY, 1 timing test needs MONTAGE_TIMING=1), 0 failed. Local non-GPU suite: 154 passed, 2 skipped. Playwright replay of the Revise loop on a stub pipeline passes at 1440x900 and 390 wide.
+- Next: teammate review of PR #2.
+- Blockers: none.
+- Heads-up: montage/app/gradio_app.py layout changed again (Revise panel, Spotify accordion moved into the Media panel); /generate and /recut keep their first 11 outputs (new outputs appended). The app's look lives in montage/app/theme.py; DESIGN.md and .impeccable/design.json describe it. No schema or config changes.
 ## 2026-11-11 ET | Andy | CLAUDE.md rules | branch docs-claude-md-rules (PR)
 - Done: two new team rules in CLAUDE.md. (1) Coding: readable first, then as concise as possible, in one consistent style (section 8). (2) Never push to `main`: every change reaches `main` through a pull request (new golden rule 9; "Finishing a phase" now ends with opening a PR; later golden rules renumbered, no-AI-attribution is now 12).
 - Next: team review of the PR.
@@ -324,3 +368,170 @@ Format:
 - Next: run `tests/test_temporal_emotion.py` and `tests/test_music.py` on Colab against this branch (torch tests skip locally); human side-by-side of montages, then decide whether to switch the temporal head on; decide whether to deploy the DEAM + PMEmo head.
 - Blockers: none. Phase 14 is still outside the 2-week re-scope until the team agrees.
 - Heads-up: merging adds config keys `music.emotion.use_temporal` (default false), `temporal_weights`, `temporal.*`, and the cached-analysis field `emotion_model`: each song's cached analysis is recomputed once after merge (MERT runs again for that song). New datasets on the Drive: `datasets/pmemo/`, `datasets/pmemo_mert/`.
+
+## 2026-11-15 17:30 ET | Keshav | app speed + no Ken Burns | branch app-speedups
+- Done: (1) the app starts loading CLIP in a background thread at launch (first generate after an app start no longer pays 10-20 s to load it); (2) `_build_state` starts `ensure_proxies` for the album's HDR videos in a background thread (only demo prep did this); (3) Ken Burns removed: the planner sets `kenburns=None` and no longer picks the panorama `pan` framing (wide panoramas get `fill_blur`); a still photo renders one frame and repeats it. Profiling on Summer Trip (A100, 21-shot cut, warm app): render 19-22 s (14 video shots ~14 s, 7 photos ~3 s), director 6 s, plan 0.5 s (11-20 s on the first generate per process). No gain measured from GPU decode, fewer x264 threads, a quarter-size blur, or local copies of Drive sources; 540p previews save 17%.
+- Tests: local `pytest -q` 157 passed, 68 skipped; new still-frame check in `test_kenburns_smooth`.
+- Next: time a warm generate and a first generate after app start on Colab with this branch.
+- Blockers: none.
+- Heads-up: config keys removed: `render.pano_aspect`, `render.kb_base`, `render.kb_gain`, `render.kb_max_pan`. CLAUDE.md section 1 now says photos are still frames. No schema changes (`Shot.kenburns` stays, now always None from the planner).
+## 2026-11-15 15:45 ET | Keshav | director: hard "no people" filter | branch director-avoid-people (PR)
+- Done: "no people" briefs now work. Diagnosis on the Summer Trip demo album (183 candidates, 54% with faces): a "make sure it has no people" brief kept 12 of 34 shots with faces (14 with no brief). Claude wrote good avoid queries in earlier sessions ("group of friends", "couple", "person", "child", "selfie"), so the gap was the planner, not the model: the soft z-scored avoid penalty barely separates people shots (CLIP cos 0.153 vs 0.143 for "people"). Now an avoid query naming people (`director.people_filter.words`) hard-excludes candidates with a detected face or CLIP "a photo of people" vs "a photo" > 0.5 (AUC 0.93 against the face detector). Pins and must-include stay; skipped with a note if nothing would be left. Result: 0 shots with people, same 51.5 s length (19 longer shots).
+- Tests: new `test_people_avoid_is_a_hard_filter`; local `pytest -q` 158 passed, 68 skipped.
+- Next: look at the fixed cut's storyboard for people seen from behind (faces and CLIP both miss some). Then the Ollama director (branch `claude/alternative-ai-models-6ab256`, rebase on main).
+- Blockers: none.
+- Heads-up: new config key `director.people_filter` (`words`, `prompts`, `min_prob`; required in `DirectorCfg`). The shared song cache on Drive was written by a branch with a `FullAnalysis.emotion_model` field, and main cannot read it (`TypeError` in `music.profile.load_cached`); every demo song fails on main until that branch merges or main ignores unknown keys.
+## 2026-11-10 11:48 ET | Shiven | phase 15 | branch phase-15-cufed (local; to push and open a PR)
+- Done: claimed phase 15 (Track 2, photo-album importance) and did days 1-3 of the ROADMAP schedule.
+  - Spec `docs/spec/15_cufed.md` (spec 10's optional 10B section now points to it): dataset facts, three download sources, label mapping, features, the days 4-7 eval and deploy rule, acceptance tests.
+  - `training/importance/cufed.py`: finds or downloads CUFED / ML-CUFED (manual copy under `datasets/importance/cufed/raw/` -> the authors' archive via `importance.cufed.official_url` -> the Hugging Face mirror), safe zip/tar extraction, layout check, opt-in Flickr fill for missing photos, and the label mapping `cufed/mapping.json` (one group per album; y = min-max within the album's photos on disk; drops with reasons).
+  - `training/importance/cufed_features.py`: every album through `build_media` + `extract` unchanged, one album per call; per-album npz files (resumable) and `datasets/importance/cufed_photos.npz` (X, y, heuristic, aesthetic, group, dataset, event, photo; same core keys as `windows.npz`).
+  - Dataset findings (2026-11-10): the authors' page cannot be reached from the cloud workspace; the HF mirror `Shawn-Huang/CUFED-AlbumBench` has images for the 133-album test split only (byu-vision/albumbench#2); the "CUFED"/"CUFED5" Google Drive sets from super-resolution papers have no importance labels and are rejected by the layout check.
+- Tests: `tests/test_cufed.py` 13 pass locally (+ `test_cufed_parity`, gpu/media, for Colab). Full `pytest -q -m "not gpu and not api and not network"` locally: 194 passed, 6 skipped, 1 failed (`test_music::test_sections`, which also fails on a clean main on this machine: no torch, so Beat This! falls back to librosa). The real ingest/candidates/extract path was also run on a synthetic CUFED album with the neural models stubbed: rows, labels, events, and an exact-duplicate photo dropped by ingest all came out as specified.
+- Next: on Colab, `python -m training.importance.cufed --inspect`, then the `cufed_dl` job (first try the official link: copy it from the authors' page into `--set importance.cufed.official_url=...`), then `cufed_features --limit 5` as a smoke run, then the full `cufed_feats` job and `pytest -q` (incl. `test_cufed_parity`). Days 4-7: generalize `evaluate.py` to a CUFED column, train, compare with the deployed ranker, deploy decision.
+- Blockers: none in code. Needs the shared `montage_data` Drive and Colab access for Shiven; the full 1,883-album dataset needs the official link (the mirror is the 133-album test split).
+- Heads-up: new config section `importance.cufed` (`CufedCfg`, required in `ImportanceCfg`). No schema changes. New data under `montage_data/datasets/importance/cufed/` and `cufed_photos.npz` (Drive only).
+
+## 2026-11-10 12:25 ET | Shiven | phase 15 | branch phase-15-cufed (local)
+- Done: checked the official CUFED download by hand. The authors' site times out from a normal browser too. Its last Wayback Machine capture (2024-04-20) leads, through the Yahoo YFCC100M terms page, to a Google Drive file that now says "file does not exist"; the Wayback Machine has no copy. Spec 15, config comments and a PLAN decision updated: the Hugging Face mirror (133 albums) is the main source, plus the opt-in Flickr fill. CUFED data follows the YFCC100M terms (no redistribution, no identifying people, attribution in published results).
+- Next: Colab: `--inspect`, the `cufed_dl` job, check whether the mirror's labels cover more than the 133 albums with photos (then try the Flickr fill), then the feature job.
+- Blockers: the full 1,883-album set is only available if the authors re-share it.
+
+## 2026-11-13 20:45 ET | Shiven | phase 15 | branch phase-15-cufed
+- Done: days 1-3 on real data (Colab T4). `cufed_dl`: Hugging Face mirror `Shawn-Huang/CUFED-AlbumBench`@d1e9a034, 133 albums, 5,665 labeled photos, all on disk; mapping: 133 kept, nothing dropped. `cufed_feats`: 133 albums, 5,657 photos with features (8 exact duplicate files inside albums dropped by ingest, as designed). `tests/test_cufed.py` on Colab: GPU parity passes.
+- Done: review fixes for PR #6 (Keshav). Item 1, the log capture test: fixed earlier by letting `montage` logs propagate to pytest's `caplog` inside the test (`capsys` would miss them whenever an earlier test created the stdout handler, since the handler keeps the stdout it saw first). Item 2: no false super-resolution warning on reruns once the mirror is in `raw/hf/` (new test). Item 3: archive extraction treats names starting with `/` or `\` or a drive letter as absolute on every OS; the failure test matches album folders by path parts. Item 5: the Flickr fill is removed (code, config, tests, spec, PLAN), since the mirror's labels cover only albums whose photos are all present. Rebased on `main` (PLAN conflict: kept every row and decision from both sides).
+- Tests: `tests/test_cufed.py` 13 passed, 1 skipped (gpu parity) locally.
+- Next: on Colab, pull the branch and run the full `pytest -q` (incl. `test_cufed_parity`); `pytest -q tests/test_cufed.py` on Windows; post the counts and the pytest summary in PR #6.
+- Blockers: none.
+- Heads-up: `importance.cufed.flickr` is gone from the config (nothing else used it).
+
+## 2026-11-13 21:00 ET | Shiven | phase 15 | branch phase-15-cufed-eval
+- Done: days 4-7 code, on its own branch on top of PR #6. `training/importance/evaluate_cufed.py` (new; `evaluate.py` unchanged): CV by group with CUFED next to SumMe/TVSum (video folds identical to 10A), 5 training sets x {linear, mlp}, blends with the heuristic, comparison with the live ranker, deploy decision with a bootstrap CI, report + candidate checkpoint; `--deploy` is a separate step. Config `importance.cufed.eval`. `tests/test_cufed_eval.py` (6 tests, synthetic data, real trainer). `cufed_dl` now reports download progress to the job status.
+- Next: on Colab, the `cufed_eval` job (about 30-40 min on the free T4 runtime's 2 CPU cores; resumable per configuration), then read `montage_data/eval/importance_cufed/report.md`; `--deploy` only if it says deploy; RESULTS.md CUFED column either way.
+- Blockers: none.
+- Heads-up: new config section `importance.cufed.eval`. No live weights change until someone runs `--deploy`.
+
+## 2026-11-15 03:00 ET | Shiven | phase 15 | branch phase-15-cufed-eval
+- Done: first `cufed_eval` run on Colab (T4): 14,832 rows; SumMe 24, TVSum 50, CUFED 133 groups. On held-out CUFED albums: live ranker as is 0.079, heuristic 0.166, learned on CUFED 0.305 (linear) / 0.304 (mlp), learned on all three 0.283 (linear). The run chose the live configuration (both/mlp) at alpha 0.25 (CUFED 0.167, "deploy"), but that drops TVSum from 0.407 to 0.082: not deployed.
+- Done: photos get their own ranker (`importance_ranker_photo.pt`; `importance/blend.py` already ranks photos and videos separately). `evaluate_cufed` chooses it on CUFED alone and `--deploy` only writes the photo file; the SumMe guard is removed. Tests: blend (photos use the photo ranker, video scores unchanged, old formula without one) and the eval tests updated.
+- Next: rerun `cufed_eval` on Colab (the CV is cached, so only the final retrain runs), read the report, then `--deploy` if it says so; RESULTS.md CUFED column.
+- Blockers: none.
+- Heads-up: new config key `importance.photo_ranker_weights`; `importance.cufed.eval.clearly_worse` is gone. Nothing changes for anyone until a photo ranker is deployed; the video ranker is never touched.
+
+## 2026-11-15 03:15 ET | Shiven | phase 15 | branch phase-15-cufed-eval
+- Done: `cufed_eval` rerun at bdb473e (CV from cache): photo ranker = learned on CUFED, linear, alpha 1: held-out CUFED tau 0.305 vs 0.079 for what photos used before (the video ranker as is), gain +0.226 (95% CI +0.189 to +0.262), 86% of albums better. Deployed with `--deploy` to `weights/importance_ranker_photo.pt`. RESULTS.md section "Importance ranker for photos (phase 15)", README.
+- Next: PR review for days 4-7; days 8-10 (personalization) only if time.
+- Blockers: none.
+- Heads-up: a photo ranker is live (`montage_data/weights/importance_ranker_photo.pt`): every app now ranks photos with it once it runs this branch's `importance/blend.py` (main ignores the file until the PR merges). Videos are unchanged. To undo: delete that file.
+## 2026-11-17 ET | Keshav Gollamudi | phase 13 | branch phase-13-beat-this-mirror
+- Done: PR #4 review fixes. A song Beat This! rejects (fewer than 8 beats, or a run-time error) is cached with `beat_this_tried` and no longer re-analyzed on every call; Beat This! checkpoint downloads time out after `music.beat_this.timeout_s` (30 s, was 120 s per source, inside a user request); missing packages (`ImportError`) fail permanently instead of retrying every `retry_s`; `beat_this_sources` in `smoke_models.py` reuses `probe()` from `mirror_beat_this.py`; `fetch_verified` defines its copy/download helpers outside the loops; top-level imports cleaned up in `beats.py` and `demo_mode.py`; unused `LOADED_FROM` removed; merged main (README, PLAN rows from both sides kept).
+- Next: run `tests/test_music.py` on Colab (the two cache tests need librosa), then merge.
+- Blockers: none
+- Heads-up: new config key `music.beat_this.timeout_s`; `FullAnalysis` gains `beat_this_tried` (old caches default to False, so librosa-cached songs are redone once when Beat This! loads, as before). PR #8 edits the same `analyze_song` reuse check: keep both conditions.
+
+## 2026-11-17 15:30 ET | Shiven | phase 15 | branch phase-15-personalize
+- Done: days 8-10, personalization from Keep/Remove (spec 15 section 6). `montage/importance/personalize.py` records each recut's pins and excludes as per-session embedding sums in `DATA_ROOT/prefs/<user>.json` and nudges importance toward shots like the kept ones and away from shots like the removed ones, within each modality; `pipeline.recut` records, `pipeline.plan_edit` applies (EDL note "personalized from N kept/removed shots"); failures only log a warning. `python -m montage.importance.personalize --show` / `--reset`. Offline check `training/importance/evaluate_personalize.py` (simulated user on CUFED, same event type vs unrelated control, beta_max sweep). Tests: `tests/test_personalize.py`, `tests/test_personalize_eval.py`, plus a GPU pipeline test for recut.
+- Next: on Colab, the `personalize_eval` job, then set `importance.personalize.beta_max` (or `enabled: false`) from its recommendation; full `pytest -q` incl. the GPU pipeline test; PR after #10 merges.
+- Blockers: none.
+- Heads-up: `pipeline.plan_edit` has a new `personalize=True` argument (eval grids pass False); new config `importance.personalize` (+ `.eval`); new Drive folder `prefs/`. Until this branch merges nothing changes on main.
+
+## 2026-11-17 15:00 ET | Shiven | phase 15 | branch phase-15-personalize
+- Done: `personalize_eval` on Colab at a48ad43: recommended beta_max 0.3 (the default already): +0.023 tau for a user editing albums of the same event type (95% CI +0.017 to +0.031, 76% of albums better), -0.006 for an unrelated user (CI -0.013 to +0.000); 0.5 gains +0.038 but costs -0.023 for an unrelated user. RESULTS.md section "Personalization from Keep/Remove (phase 15)". Full `pytest -q` on Colab: 194 passed, 70 skipped.
+- Next: PR (builds on #10).
+- Blockers: none.
+## 2026-11-18 01:07 ET | Andrew | phase 12.8 | branch phase-12-vibe
+- Done: PR #9 review items. Keshav: full `pytest -q` on Colab (below); CLAUDE.md section 11 now lists the Last.fm and MusicBrainz tag lookups. Shiven: `vibe_clip` and `vibe_mood` are rank-normalized over the scored songs before mixing (S2, S3); the album mood is recalibrated on the 133 CUFED event albums + our albums with the new `scripts/calibrate_album_mood.py` (S1). Merged main twice (PLAN conflicts only; kept every row and decision from main).
+- Done: app test on Colab T4. "Best vibe fit" gave Summer Trip and an upload of sedona_1 the same shortlist. Measured why: all three of our albums are photos from one trip (CLIP cos 0.98), while CUFED event albums get different songs (Birthday: party/danceable; Protest: aggressive/angry; Wedding: lovesong/mellow). Table in RESULTS.md. The calibration stays; centering the album CLIP embedding was measured and not adopted (PLAN decision).
+- Done: **Connect Spotify** moved to the top of the Media panel, above the uploads: connecting reloads the page and dropped photos uploaded before it. End-to-end app flow re-tested by Andrew after the move: connect, upload, Suggest songs, uploads kept.
+- Results: Colab T4, full `pytest -q -rs` on bd482e7 (the merge commit with main after #10, = what merges): 209 passed, 70 skipped, 0 failed. Earlier, on 1e75cd9 (rank normalization + calibration): 202 passed, 70 skipped, 0 failed. On 5929b4a (Connect Spotify move): `tests/test_app.py`, `test_songpick_connect.py`, `test_songpick_vibe.py`, `test_repo_hygiene.py`: 64 passed, 5 skipped (fixtures not generated). Local (no torch): song-pick + app + hygiene, 89 passed, 6 skipped.
+- Next: after merge, 12.9 (sentiment match from the song's audio, MERT head) and 12.10 ("why this song"). Small follow-up: add "cpop", "c pop", "chinese", "mandopop" to `configs/tag_mood.tsv` (k-pop is there; songs tagged only with these are ranked by CLIP alone).
+- Blockers: none.
+- Heads-up: CLAUDE.md section 11 changed (Last.fm, MusicBrainz). Config `songpick.vibe.album_mood_center` / `album_mood_scale` have new values. `AlbumVibe` gains `raw` (the mood before center/scale). New script `scripts/calibrate_album_mood.py`. The Connect Spotify button moved out of the song-pick accordion.
+
+## 2026-11-25 ET | Andrew | phase 24 | branch phase-24-simple-ui-docs
+- Done: docs for a simpler, calmer everyday UI (no code): new `docs/spec/24_simple_ui.md`, ROADMAP section F6, PLAN phase 24 (24.0 / 24.1 / 24.2), a Current work row and a Decision. Stages: 24.0 Gradio cleanup (3-step flow at `/`, today's full app as the team lab at `/lab`, Print Table look kept but calmer, labels unchanged); 24.1 React (TypeScript) frontend on `@gradio/client` served from the same VM and share link, with popup Spotify sign-in; 24.2 FastAPI + React only on a trigger (spec 24 section 7).
+- Next: Track 4 (Keshav) reviews the PR; then 24.0 on a new branch. In 24.1, CLAUDE.md's repo map and README gain `web/`.
+- Blockers: none.
+- Heads-up: phase 21 (FastAPI + timeline editor) is partly back as phase 24: a React frontend yes, FastAPI only on a trigger, timeline editor still out. 24.0 adds an `e2e` pytest marker (Playwright for Python). The generate/recut/export endpoint names and the first 11 outputs stay the contract the React app will use.
+## 2026-11-18 ET | Andrew | phase 12.9 | branch phase-12-sentiment
+- Done: 12.9 sentiment match from audio. With the YouTube box ticked (now above **Suggest songs**), Suggest fetches the best 6 songs of the tag ranking, reads each one's mood with the MERT emotion head over its default excerpt (the editor's cached `analyze_song`), and re-ranks them; the audio mood replaces the tag-lexicon mood for those songs ("Sounds upbeat, like your photos"). Unticked, blocked, or no MERT head: the tag ranking as before, with a note when the fetch failed. New `montage/songpick/sentiment.py`, `scripts/calibrate_song_mood.py`; `c-pop`/`cpop`/`mandopop`/`chinese` in `configs/tag_mood.tsv`.
+- Results: local (no torch) song-pick + app + scaffold + hygiene: 119 passed, 7 skipped. Full local `pytest -q`: 210 passed, 82 skipped, 2 failed, both not from this branch (`test_job_stop` fails on main too on macOS; the live tag lookup flaked once, passes alone).
+- Next: on Colab: confirm `weights/emotion_head.pt` loads (smoke `mert`), run `scripts/calibrate_song_mood.py` and put its center/scale in config (now 0/1 placeholders), gpu tests + full `pytest -q`, app test with the box ticked; seconds per song into RESULTS. Then 12.10 "why this song".
+- Blockers: none (Colab not reachable from this session).
+- Heads-up: schema: `TrackCandidate.vibe_sent`, `TrackCandidate.mood_source`, `SongPick.vibe_source` "audio" (all optional). New config `songpick.sentiment`. `pick.suggest` gains `sentiment_scorer`; `vibe._reason` is now `vibe.reason_line`. CLAUDE.md section 11 notes that the opt-in fetches several songs.
+
+## 2026-11-26 ET | Andrew | phase 12.9 + 12.10 | branches phase-12-sentiment, phase-12-why
+- Done: Colab (T4) testing of PRs #15 and #16. Smoke `mert` PASS; song mood calibrated on 232 DEAM songs (center 0.11/0.16, scale 0.20/0.25, in config + RESULTS); song-pick tests 89 passed incl. the real-MERT gpu test; offline study ran (40/40 songs, 133 CUFED albums, RESULTS); full `pytest -q` 297 passed, 9 skipped, 1 failed (`test_render_timing`, 46 s vs the A100's 25 s limit). Fixes on the way: Keshav's shared-cache fix cherry-picked (4742b12), gpu song-mood test copies the trained head into the test DATA_ROOT, smoke mert check through `montage.music.emotion`, study no longer caches failed fetches.
+- Results: the MERT head reads energy, not valence: audio mood agrees with the hand label for upbeat 10/10 and sad 7/10 but intense 1/10 and warm 0/10 (tag vs audio Spearman arousal 0.78, valence 0.27). About 25 s per song (fetch + analysis) on a T4.
+- Next: with `ANTHROPIC_API_KEY`: `test_why_live` and the smoke claude check. App test with the YouTube box ticked (Andrew). Andrew's call: weight valence lower in the audio match or raise `w_sent` (RESULTS). Then merge #15, then #16.
+- Blockers: no `ANTHROPIC_API_KEY` / `YOUTUBE_COOKIES` in Colab Secrets yet.
+- Heads-up: Colab gotchas: (1) the shared song cache on Drive holds fields from the phase 14 branch; `main` crashes on those songs until a `load_cached` fix like 4742b12 merges. (2) Two processes compiling librosa's numba code at once can corrupt numba's on-disk cache, after which every song analysis segfaults (on `main` too); fix: delete `*.nbi`/`*.nbc` under the librosa package. Run heavy jobs one at a time. (3) `smoke_models.py` mert check failed on `main` with transformers 5.22 (fixed in #15). (4) `colab_bootstrap.py` crashes when the runtime has no GPU (nvidia-smi missing).
+
+## 2026-12-01 15:45 ET | Shiven | phase 15 | branch phase-15-personalize
+- Done: PR #14 review (Keshav): personalization is off by default (`importance.personalize.enabled: false`) and records nothing while off, since everyone on one share link is one user. Tests: off by default records and changes nothing; the GPU pipeline test checks a recut with defaults stores nothing, then enables it. Merged main (PLAN: kept every row and decision, phase 15 checklist updated: days 1-3 and 4-7 merged).
+- Next: Colab `pytest -q` on the merged branch, then merge.
+- Blockers: none.
+- Heads-up: `importance.personalize.enabled` now defaults to false; nothing changes for anyone unless they turn it on.
+## 2026-11-25 ET | Andrew | phase 24 | branch phase-24-simple-ui-docs
+- Done: docs for a simpler, calmer everyday UI (no code): new `docs/spec/24_simple_ui.md`, ROADMAP section F6, PLAN phase 24 (24.0 / 24.1 / 24.2), a Current work row and a Decision. Stages: 24.0 Gradio cleanup (3-step flow at `/`, today's full app as the team lab at `/lab`, Print Table look kept but calmer, labels unchanged); 24.1 React (TypeScript) frontend on `@gradio/client` served from the same VM and share link, with popup Spotify sign-in; 24.2 FastAPI + React only on a trigger (spec 24 section 7).
+- Next: Track 4 (Keshav) reviews the PR; then 24.0 on a new branch. In 24.1, CLAUDE.md's repo map and README gain `web/`.
+- Blockers: none.
+- Heads-up: phase 21 (FastAPI + timeline editor) is partly back as phase 24: a React frontend yes, FastAPI only on a trigger, timeline editor still out. 24.0 adds an `e2e` pytest marker (Playwright for Python). The generate/recut/export endpoint names and the first 11 outputs stay the contract the React app will use.
+
+## 2026-12-01 17:58 ET | Andrew | phase 24 | branch phase-24-simple-ui-docs
+- Done: PR #17 revised (docs only). 24.1 is now a two-page React app on `@gradio/client`: a dashboard of past montages at `/` with a "+" card (`/new`: today's Media panel, Advanced, the optional brief, Generate; progress in the card, then the editor opens) and the editor at `/m/<id>` (video, Director, Revise, plus a Song and brief panel to switch the song and Regenerate). It is split into 24.1a (gallery backend, its own PR) and 24.1b (React). Phase 23 "My montages" gallery folded into 24.1a. Rebased onto main.
+- Next: Andrew and Keshav review #17; then 24.0 on a new branch.
+- Blockers: none.
+- Heads-up: phase 23 (Track 4) is now part of phase 24; Keshav, please confirm in the PR. 24.1a changes the F5 decision in two ways: Gradio basic auth with a new Colab Secret `MONTAGE_APP_PASSWORD` (was "no login"), and uploads copied to new `DATA_ROOT/uploads/<user>/` (plus `DATA_ROOT/gallery/<user>.sqlite`). New gallery endpoints `list_montages`, `open_montage`, `rename_montage`, `delete_montage`, `regenerate`; the generate/recut/export contract is unchanged, and `Session`/`schemas.md` don't change. After 24.1b, the Gradio everyday page moves from `/` to `/simple`.
+
+## 2026-12-02 02:05 ET | Andrew | repo rename | branch repo-rename-montage
+- Done: the GitHub repo is now `AndrewL1698/montage` (was `bac_prototype`). GitHub Pages moved with it and the old callback URL 404s, so Connect Spotify broke. `songpick.spotify.redirect_uri` now points at `https://andrewl1698.github.io/montage/spotify/callback.html`; repo URLs in CLAUDE.md, KICKOFF.md, README, DEMO.md, spec 00/12, `colab_bootstrap.py` and `start_app.py` updated. The Colab folder stays `/content/bac_prototype` (no notebook changes).
+- Next: Andrew adds the new redirect URI in the Spotify Developer Dashboard.
+- Blockers: none.
+- Heads-up: config value `songpick.spotify.redirect_uri` changed; Spotify sign-in fails until the new URI is in the Spotify dashboard. Old clone URLs still work (GitHub redirects), but update your remote: `git remote set-url origin https://github.com/AndrewL1698/montage`. GitHub Pages still publishes from branch `phase-12-songpick` /docs: keep that branch until Pages is switched to `main`.
+
+## 2026-12-02 11:58 ET | Keshav | app start | branch claude/start-app-504-error-1e610c
+- Done: start_app link gave 504. Cause: Gradio's share-link relay was down (status.gradio.app "Share Links: Down"); the app answered 200 on the VM. `scripts/start_app.py` now probes the gradio.live link and, if dead, starts a Cloudflare quick tunnel (`tunnel` job, cloudflared downloaded to `/content/bin`) and prints a `trycloudflare.com` link; it retries when Cloudflare answers 429 (seen once from Colab) and always relaunches the tunnel rather than trusting job state left on Drive by a recycled runtime. Tested end to end on Colab: link printed in ~30 s, login page loads through it. Unit test in `tests/test_songpick_modes.py`.
+- Next: merge; nothing to change in the notebook.
+- Blockers: none.
+- Heads-up: new background job name `tunnel` (start_app stops it with `app`). Connect Spotify only returns to `*.gradio.live`, so it does not work on a tunnel link.
+## 2026-12-02 11:52 ET | Andrew | phase 24.0 | branch phase-24-gradio-cleanup
+- Done: 24.0 Gradio cleanup (spec 24 sections 2-5). `/` is the everyday flow: three steps (media with "Try with sample photos", song with "Use a sample song" and Pick a song for me, optional brief + Generate, disabled until there is media and a song); after the cut the steps fold into a summary line with Edit, and the page shows the video, Export 1080p (renders, then downloads), the run id, the Director column and Revise. Today's full app moved to `/lab` with a Run id box that reopens a cut from `/`. Calmer Print Table CSS in `theme.py`. New `tests/test_e2e_simple_ui.py` (Playwright), `e2e` marker, `pytest-playwright` pinned.
+- Results: local `pytest -q -m "not network"`: 211 passed, 86 skipped (`test_job_stop` deselected: fails on main on macOS). Andrew checked the flow by hand on Colab (T4), including Pick a song for me.
+- Next: Colab run of `tests/test_app.py`, `tests/test_e2e_simple_ui.py` and full `pytest -q` before merge; then 24.1a.
+- Blockers: none.
+- Heads-up: the app's main page is now the simple flow; the full app (Advanced, Lab tabs) is at `<link>/lab`. API: `/generate`, `/recut`, `/export` unchanged on `/`; the lab's copies are `/lab_generate`, `/lab_recut`, `/lab_export`, plus `/open_run`. New pytest marker `e2e`; new requirements `pytest-playwright`, `playwright`.
+
+## 2026-12-02 12:09 ET | Andrew | phase 24.0 | branch phase-24-gradio-cleanup
+- Done: Colab tests on a CPU runtime (GPU quota used up): phase 24 files 5 passed, 5 skipped (no GPU: `test_app.py` and the e2e full flow), 1 failed: `test_lab_page` looked for tabs inside the closed Lab accordion (test bug, fixed in dac26b5 by opening it first). The lab and phone-width e2e tests now run without a GPU (ab7e8e7). Full `pytest -q` on CPU was still running at session end.
+- Next: on a GPU runtime: `tests/test_app.py`, `tests/test_e2e_simple_ui.py` (needs `python -m playwright install --with-deps chromium` and `scripts/make_fixtures.py`) and full `pytest -q`; post results on PR #19, then merge.
+- Blockers: Colab GPU quota.
+
+## 2026-12-02 12:43 ET | Andrew | phase 24.0 | branch phase-24-gradio-cleanup
+- Done: no GPU anywhere, so the GPU-free parts of the checks ran locally against Gradio 6.30. API contract: every endpoint `tests/test_app.py` uses (`generate`, `recut`, `export`, `naive`, `load_pair`, `vote_*`) has the same inputs and the same outputs (first 11 for generate/recut) as on main, compared from both apps' configs. `test_app.py`'s rate-tab and password checks, run as a script against a launched branch app: pass. `tests/test_e2e_simple_ui.py` + hygiene: 6 passed, 1 skipped (the full browser flow needs the pipeline on a GPU; Andrew ran that flow by hand on a T4).
+- Next: merge #19; the GPU-only tests (`test_app.py` generate/recut and too-few-files, the e2e full flow, full `pytest -q` on Colab) on the next GPU session.
+- Blockers: Colab GPU quota.
+
+## 2026-12-02 13:11 ET | Andrew | phase 24.1a | branch phase-24-gallery
+- Done: 24.1a My montages backend (spec 24 section 6.1). New `montage/app/gallery.py`: a JSON list per person at `DATA_ROOT/gallery/<user>.json` (not SQLite: unreliable on the Drive mount). Generate on `/` copies uploads to `DATA_ROOT/uploads/<user>/<sha256>/<original name>` (name and file time kept for story order) and saves the montage; Recut, Regenerate and Export update the same entry; `/lab` never saves. Endpoints `list_montages`, `rename_montage`, `delete_montage` (`gr.api`), `open_montage`, `regenerate` (events on `/` that set its session state). A cover thumbnail is copied to `runs/<run>/cover.jpg`. On a share link without `APP_PASSWORD` montages are saved but every gallery endpoint refuses. Spec 24, PLAN Decisions, CLAUDE.md, README updated.
+- Results: `tests/test_gallery.py` 8 passed locally against gradio 6.30 + FFmpeg (pipeline stubbed: save, uploads copied once, lab doesn't save, open after a recycle then Recut/Export, regenerate, rename, delete keeps shared uploads and demo media, locked link, password). Local `pytest -q -m "not gpu and not media and not api and not e2e"` green (`test_job_stop` deselected: fails on main on macOS).
+- Next: `tests/test_app.py` and the e2e full flow on a Colab GPU; then 24.1b (spike: serve `web/dist` at `/`, move the Gradio page to `/simple`, auth cookie for `@gradio/client`).
+- Blockers: none.
+- Heads-up: new Drive folders `gallery/` and `uploads/` (private, blocked from serving). `/generate` and `/recut` gain one output at the end, the montage id (the first 11 are unchanged). New endpoints as above.
+
+## 2026-12-02 13:41 ET | Andrew | phase 24.1a | branch phase-24-gallery
+- Done: a teammate ran the full suite on Colab (L4) for PR #21 at 6d25d5a: 297 passed, 2 failed, 9 skipped (7 API tests without Secrets, 1 needs the MERT head on Drive, 1 timing test on request). All 8 `tests/test_gallery.py` tests passed. Fixed the two test bugs: the e2e full flow read the run id with `.runid`, which matches Gradio's Markdown wrapper and its inner `.prose` div (Playwright strict mode); it now uses `.prose.runid` (bug since 24.0, also on main). `test_keep_upload` checked the path with a hard-coded `/`, which failed on Windows; it now compares `Path` parts.
+- Results: the other failure, `test_songpick_vibe.py::test_tag_lookup_live` (`network` marker), got no tags back from the live MusicBrainz lookup: flaky, unrelated to this PR.
+- Next: rerun `pytest tests/test_e2e_simple_ui.py` on a Colab GPU to confirm the selector, then merge #21.
+- Blockers: none.
+
+## 2026-12-02 14:25 ET | Andrew | phase 24.1a | branch phase-24-gallery
+- Done: checked the e2e selector fix on a Colab CPU runtime (2 cores, no GPU) at e2bb4c9. A one-off check (VM only, not committed) launched the app with the pipeline stubbed and clicked Generate in Chromium: `.runid` matches 2 elements (the old failure), `.prose.runid` reads the run id; 1 passed in 25 s. `tests/test_e2e_simple_ui.py` with its GPU skip turned off for the run: 4 passed; the full flow timed out (the first Generate on the real pipeline takes over 10 minutes on 2 CPU cores).
+- Next: Keshav reviews #21, then merge. The full browser flow still wants one GPU run at some point (any later e2e run on a GPU covers it).
+- Blockers: none.
+
+## 2026-12-02 15:52 ET | Andrew | phase 24.1a follow-ups | branch phase-24-gallery-fixes
+- Done: PR #21 merged by Keshav (e7ec15b) after a Colab L4 run at 12c2bfc: 298 passed, 1 failed (`test_tag_lookup_live`, flaky live MusicBrainz), 9 skipped; `test_everyday_flow` passes with `.prose.runid`. Windows: 224 passed. Branch `phase-24-gallery` deleted. Follow-ups from his review: a song fetched from YouTube is no longer copied to `uploads/` (the montage points at `cache/youtube_audio/<id>.m4a`, new `youtube.cached_original`); `gallery.follow` does the slow part (EDL, session, cover) before taking the lock; gallery times are UTC-aware (older rows read as UTC); spec 24 says the gallery is shared by everyone with the app password.
+- Results: `tests/test_gallery.py` 11 passed locally (gradio 6.30); the 3 new tests fail on main's `gallery.py`.
+- Next: merge this PR; Andrew runs the restart check (open a saved montage after a runtime recycle, time `open_montage`); then 24.1b (spike).
+- Blockers: none.

@@ -1,11 +1,11 @@
 # KICKOFF: starting and resuming Claude Code sessions
 
-Repo: https://github.com/AndrewL1698/bac_prototype (public). Both collaborators follow "One-time setup"; only the first person does "Add the spec pack".
+Repo: https://github.com/AndrewL1698/montage (public). Both collaborators follow "One-time setup"; only the first person does "Add the spec pack".
 
 ## One-time setup (each person, about 15 minutes)
 
 1. **Repo access.** Andrew adds the other person as a collaborator (Settings -> Collaborators) so both can push. Clone locally:
-   `git clone https://github.com/AndrewL1698/bac_prototype`
+   `git clone https://github.com/AndrewL1698/montage`
    Set your git name so logs attribute you: `git config user.name "Keshav"` (or "Andrew").
 2. **Colab Secrets.** Open any Colab notebook, click the key icon, and add (enable notebook access for each):
    - `ANTHROPIC_API_KEY`: your own key (optional; without it the director uses rules)

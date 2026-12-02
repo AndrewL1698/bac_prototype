@@ -20,7 +20,7 @@ Privacy default: only text (brief, song summary, tag inventory, EDL summary) goe
 Deterministic, offline. Always available.
 - `vibe` = brief (trimmed to 200 chars); `vibe_queries` = [brief] if brief else []; plus any tag-vocabulary words found in the brief as extra queries.
 - Pacing keywords: slower (`slow, chill, calm, gentle, relaxed, mellow, cinematic`) -> -0.5; faster (`fast, hype, energetic, quick, intense, upbeat, punchy`) -> +0.5.
-- Chronology: `chronological, in order, timeline, as it happened` -> true.
+- Chronology: true by default (story order, phase 17); `shuffle(d), mix it up, random order, any order, out of order, not in order, not chronological, non-chronological` -> false.
 - Avoid: phrases after `skip|avoid|no|without|don't use` up to punctuation -> `avoid_queries`; `blurry` maps to "blurry photo".
 - Opening/closing: "open on X", "start with X" -> opening_query X; "end on X", "finish with X" -> closing_query X.
 - Length: "N seconds" / "Ns" -> target_length_s clamped to [45, 60].
@@ -48,11 +48,14 @@ Deterministic, offline. Always available.
   `D(i,j) = w_vibe*z_vibe(i) + w_seg*z_seg[sec(j)](i) - w_avoid*relu(z_avoid(i) - avoid_margin) + [j==0]*w_open*z_open(i) + [j==last]*w_close*z_close(i)`
   Defaults: w_vibe 0.6, w_seg 1.2, w_avoid 1.5, avoid_margin 0.5, w_open 1.5, w_close 1.5.
 
+**People filter**: if any avoid query contains a word from `director.people_filter.words` (people, person, humans, anyone, nobody: people in general, so "no selfies" or "blurry faces" stays soft; "fewer X" from a "less X" note never triggers it), every candidate with a detected face, or that CLIP rates more `"a photo of people"` than `"a photo"` (softmax at CLIP's logit scale > `min_prob` 0.5), is excluded outright. Pinned and must-include candidates stay; if nothing would be left, the filter is skipped with an EDL note. The soft avoid term alone let 12 of 34 shots with faces into a "no people" cut, because a single CLIP query barely separates people shots (cos 0.153 vs 0.143) and the z-score is relative to the album.
+
 **Hard sets**: `exclude` removes every candidate of those assets. `must_include` assets must appear (at least one candidate each) if feasible; infeasible ones produce an EDL note.
 
 **Pins from the UI** (storyboard): pinned candidate ids act like must_include at candidate level; excluded candidate ids are removed.
 
-**Chronology**: `plan.chronological` enables the chronology pairwise term.
+**Chronology**: `plan.chronological` enables the chronology terms (story order: the timeline unary term and the pairwise term, spec 06). It is true unless the brief asks for another order (rules above; the LLM prompt says the same), so a one-click montage with no brief follows capture time.
+The LLM adds segments only when the brief names a part of the song (intro, build-up, drop/peak, ending, a section). With no or a generic brief it used to invent per-section content, which pulled shots out of story order.
 
 **Length/excerpt**: `target_length_s` (0 -> config default) and `excerpt_hint`/`excerpt_start_s` pass to excerpt selection (spec 02).
 
@@ -112,6 +115,7 @@ After planning, one plain-text call (no structured output, `max_tokens` 200): gi
 ## Acceptance tests
 
 - `test_rules_parse`: "chill, chronological, skip anything blurry, end on the sunset, 45 seconds" gives pacing -0.5, chronological true, avoid ["blurry photo"], closing_query "the sunset", target 45.
+- `test_rules_story_order_default`: an empty or generic brief gives chronological true; "mix it up, random order", "not in order" and "shuffled, not chronological" give false.
 - `test_anchor_mapping`: on a profile with 4 sections and the peak in section 2: intro->0, build->1, peak->2, outro->3.
 - `test_target_arousal`: calm segment gives 0.15 (+0.25 with energy_bias 1 -> 0.4).
 - `test_director_scores_shape`: D has shape (N candidates, K slots) and exclude removes all windows of the asset.

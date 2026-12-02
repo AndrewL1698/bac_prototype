@@ -58,7 +58,15 @@ Package `montage/songpick/`, an optional pre-step before the existing pipeline (
 | 8 | Evaluation uses 2 photo-heavy albums, 1 generic brief, and proxy metrics only. | A few more eval albums from team members (Drive only, never committed), runs with and without a brief, and a small song-pick human study. | Eval |
 
 ## F5. My montages gallery
-A simple saved-montages list: title, date, song, thumbnail, video link, and "reopen" to recut. It builds on the existing `Session` already persisted at `DATA_ROOT/sessions/<id>.json` (`montage/pipeline.py`). Index in SQLite on the shared Drive, written only by the app process (one writer at a time), per-person by `MONTAGE_USER`, no login. Personal media stays on Drive; the database is never committed.
+A simple saved-montages list: title, date, song, thumbnail, video link, and "reopen" to recut. It builds on the existing `Session` already persisted at `DATA_ROOT/sessions/<id>.json` (`montage/pipeline.py`). Index in SQLite on the shared Drive, written only by the app process (one writer at a time), per-person by `MONTAGE_USER`. Personal media stays on Drive; the database is never committed. Built in phase 24 as stage 24.1a (spec 24 section 6.1): montages are saved after the first Generate, uploads are copied to Drive by content hash so a montage reopens after a runtime recycle, and the app uses Gradio basic auth (password from a Colab Secret) because the list shows personal photos to anyone with the share link.
+
+## F6. Simple everyday UI
+The app should look calm and obvious to someone who has never edited video. Spec: `spec/24_simple_ui.md` (phase 24, Andrew; Track 4 reviews; includes F5).
+- **24.0 Gradio cleanup:** a 3-step flow at `/` (add photos/videos, pick a song, generate; brief optional), then the video, Export 1080p, and the Revise and Director panels. Today's full app moves to `/lab` for the team. Same Print Table look, calmer.
+- **24.1a My montages backend** (F5): saved montages, uploads kept on Drive, gallery endpoints, basic auth.
+- **24.1b React frontend** (TypeScript) on `@gradio/client`, served from the same Colab VM and share link: a dashboard of past montages at `/`, a "+" card with today's Media panel, brief and Generate, and the editor (video, Director, Revise) with a Song and brief panel to switch the song and Regenerate. Spotify sign-in in a popup so connecting no longer reloads the page. The Gradio page moves to `/simple`.
+- **24.2 FastAPI + React**, only if `@gradio/client` falls short, real users or scale need it, or someone has 3+ free days after the freeze.
+- Still out: the timeline editor. No pipeline or model changes.
 
 ## Two-week schedule
 
@@ -82,7 +90,7 @@ Rules carried over from CLAUDE.md:
 - Learned editing preferences (preference logging, Bradley-Terry reward model, tuned planner weights).
 - People-aware editing (face embeddings, clustering, naming, people in the director).
 - 9:16 vertical output and variable length.
-- FastAPI layer and the timeline editor.
+- Timeline editor. FastAPI layer only via F6 stage 24.2 triggers.
 
 ## Open questions for the team
 - Track ownership: who takes Tracks 1-4?

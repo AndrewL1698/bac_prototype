@@ -95,6 +95,42 @@ class HeuristicWeights(_B):
     junk: float
 
 
+class CufedEvalCfg(_B):
+    sources: list[Literal["summe", "tvsum", "both", "cufed", "all"]]
+    kinds: list[Literal["linear", "mlp"]]
+    folds: int
+    epochs: int
+    bootstrap: int
+    require_ci: bool
+
+
+class CufedCfg(_B):
+    sources: list[Literal["manual", "official", "hf"]]
+    official_url: str | None = None
+    hf_repo: str
+    hf_revision: str
+    min_photos: int
+    score_range: tuple[float, float]
+    max_consecutive_failures: int
+    eval: CufedEvalCfg
+
+
+class PersonalizeEvalCfg(_B):
+    k: int
+    beta_grid: list[float]
+    control_floor: float
+    bootstrap: int
+
+
+class PersonalizeCfg(_B):
+    enabled: bool
+    beta_max: float
+    half_evidence: float
+    min_events: int
+    max_sessions: int
+    eval: PersonalizeEvalCfg
+
+
 class ImportanceCfg(_B):
     heuristic: HeuristicWeights
     junk_tags: list[str]
@@ -103,6 +139,9 @@ class ImportanceCfg(_B):
     reject_exposure_clip: float
     blend_alpha: float
     ranker_weights: str
+    photo_ranker_weights: str
+    personalize: PersonalizeCfg
+    cufed: CufedCfg
 
 
 class StructureCfg(_B):
@@ -160,8 +199,17 @@ class ExcerptCfg(_B):
     weights: ExcerptWeights
 
 
+class BeatThisCfg(_B):
+    checkpoint: str
+    sha256: dict[str, str]
+    sources: list[str]
+    timeout_s: float
+    retry_s: float
+
+
 class MusicCfg(_B):
     use_beat_this: bool = True
+    beat_this: BeatThisCfg
     min_song_s: float
     max_bpm: float
     min_bpm: float
@@ -188,6 +236,12 @@ class ContactSheetCfg(_B):
     max_cells: int
 
 
+class PeopleFilterCfg(_B):
+    words: list[str]
+    prompts: list[str]
+    min_prob: float
+
+
 class DirectorCfg(_B):
     use_llm: bool
     model: str
@@ -200,6 +254,7 @@ class DirectorCfg(_B):
     weights: DirectorWeights
     mood_targets: dict[str, float]
     energy_bias_scale: float
+    people_filter: PeopleFilterCfg
     contact_sheet: ContactSheetCfg
 
 
@@ -231,6 +286,7 @@ class PlannerCfg(_B):
     w_jump: float
     w_contrast: float
     w_chrono: float
+    w_timeline: float
     chrono_tol_s: float
     w_reuse: float
     max_per_cluster: int
@@ -265,12 +321,8 @@ class RenderCfg(_B):
     export: EncodeCfg
     audio_bitrate: str
     max_crop_loss: float
-    pano_aspect: float
     blur_sigma: float
     blur_darken: float
-    kb_base: float
-    kb_gain: float
-    kb_max_pan: float
     fill_blur_oversize: float
     workers: int
     shot_cache: ShotCacheCfg
@@ -327,6 +379,53 @@ class ReleaseCfg(_B):
     unreliable_words: list[str]
 
 
+class LastfmCfg(_B):
+    api_key_env: str
+    url: str
+    timeout_s: float
+    workers: int
+    min_tags: int
+
+
+class MusicbrainzCfg(_B):
+    url: str
+    user_agent: str
+    interval_s: float
+    max_lookups: int
+    min_score: float
+    timeout_s: float
+
+
+class VibeCfg(_B):
+    enabled: bool
+    max_tracks: int
+    alpha_by_mode: dict[str, float]
+    w_clip: float
+    w_mood: float
+    templates: list[str]
+    tag_mood_file: str
+    top_tags: int
+    min_tag_weight: float
+    reason_tags: int
+    artist_tag_weight: float
+    junk_tags: list[str]
+    album_mood_center: dict[str, float]
+    album_mood_scale: dict[str, float]
+    mood_word_min: float
+    lastfm: LastfmCfg
+    musicbrainz: MusicbrainzCfg
+
+
+class SentimentCfg(_B):
+    enabled: bool
+    max_songs: int
+    w_sent: float
+    workers: int
+    budget_s: float
+    song_mood_center: dict[str, float]
+    song_mood_scale: dict[str, float]
+
+
 class SongpickCfg(_B):
     min_play_ms: int
     full_play_ms: int
@@ -341,12 +440,13 @@ class SongpickCfg(_B):
     sig_weight: float
     min_window_plays: int
     shortlist_size: int
-    alpha: float
     w_sources: dict[str, float]
     default_mode: Literal["release", "vibe", "export"]
     window_by_age_days: list[list[float]]
     max_window_days: float
     release: ReleaseCfg
+    vibe: VibeCfg
+    sentiment: SentimentCfg
     spotify: SpotifyCfg
     youtube: YoutubeCfg
 

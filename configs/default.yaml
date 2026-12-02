@@ -66,10 +66,48 @@ importance:
   abs_min_sharpness: 3.0          # log1p(var(Laplacian)); tune on real data, log the choice
   reject_exposure_clip: 0.5
   blend_alpha: 0.5                # overridden by the ranker checkpoint if present
-  ranker_weights: "importance_ranker.pt"
+  ranker_weights: "importance_ranker.pt"              # video ranker (phase 10A); also scores photos if no photo ranker
+  photo_ranker_weights: "importance_ranker_photo.pt"  # photo ranker (phase 15, CUFED); used for photo candidates when present
+  personalize:                    # spec 15 section 6: nudge importance from each user's Keep/Remove across albums
+    enabled: false                # off until the app has real per-user identity: everyone on one share link is one user
+    beta_max: 0.3                 # largest weight of the preference rank (chosen by evaluate_personalize)
+    half_evidence: 10             # kept + removed shots at which the weight reaches half of beta_max
+    min_events: 3                 # fewer kept + removed shots: no nudge
+    max_sessions: 50              # newest sessions kept in DATA_ROOT/prefs/<user>.json
+    eval:                         # offline check on CUFED: training/importance/evaluate_personalize.py
+      k: 3                        # the simulated user keeps the k best and removes the k worst photos per album
+      beta_grid: [0.1, 0.2, 0.3, 0.5]
+      control_floor: -0.01        # a beta_max may not lower tau by more than this for an unrelated user
+      bootstrap: 2000             # album resamples for the 95% CI
+  cufed:                          # phase 15 (spec 15): CUFED / ML-CUFED photo albums for training the ranker
+    sources: ["manual", "official", "hf"]   # tried in order; the first that yields a valid dataset root wins
+    official_url: null            # authors' archive link; their site and Drive file are gone (2026-11-10, spec 15 section 2)
+    hf_repo: "Shawn-Huang/CUFED-AlbumBench"   # main source; as of 2026-11-10 images for the 133-album test split only
+    hf_revision: "main"           # the resolved commit sha is recorded in raw/_downloaded.json
+    min_photos: 10                # albums with fewer labeled photos on disk are dropped (= ingest.min_assets)
+    score_range: [-2.0, 2.0]      # CUFED mean ratings; scores outside are counted and logged
+    max_consecutive_failures: 10  # the feature job stops after this many failing albums in a row
+    eval:                         # days 4-7 (spec 15 section 5): training/importance/evaluate_cufed.py
+      sources: ["summe", "tvsum", "both", "cufed", "all"]   # training sets compared (both = SumMe + TVSum)
+      kinds: ["linear", "mlp"]
+      folds: 5                    # CV folds by group (video or album), each dataset split on its own
+      epochs: 30                  # RankNet epochs (early stopping on an inner validation split)
+      bootstrap: 2000             # album resamples for the 95% CI of the CUFED tau gain
+      require_ci: true            # deploy only if that CI is above 0 (133 albums: small gains can be noise)
 
 music:
   use_beat_this: true            # false = librosa beats only (fallback / tests)
+  beat_this:
+    checkpoint: "final0"         # cached as DATA_ROOT/weights/beat_this-<checkpoint>.ckpt
+    sha256:                      # every copy (Drive, mirror, upstream) must match before it is loaded
+      final0: "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331"
+      small0: "6074be2c4d490c5f6101fcc374a1ec72ae93456e23bb6019783b849f5dc7d47b"
+    # Download sources, tried in order when the Drive copy is missing; {name} = checkpoint.
+    # Mirror first (pinned revision, see scripts/mirror_beat_this.py), then the authors' host.
+    sources:
+      - "https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/{name}.ckpt"
+    timeout_s: 30                # per-source download timeout (a retry runs inside a user request)
+    retry_s: 300                 # after a failed load, use librosa for this long before trying again
   min_song_s: 40
   max_bpm: 160
   min_bpm: 70
@@ -122,6 +160,14 @@ director:
   weights: {vibe: 0.6, seg: 1.2, avoid: 1.5, avoid_margin: 0.5, open: 1.5, close: 1.5}
   mood_targets: {calm: 0.15, neutral: 0.5, energetic: 0.85}
   energy_bias_scale: 0.25
+  # An avoid query naming people becomes a hard filter: the soft CLIP penalty let 12 of 34 shots with faces through.
+  # Drop shots with a detected face, or that CLIP rates more "a photo of people" than "a photo".
+  # shortcut: min_prob calibrated on one album (AUC 0.93 vs the face detector), retune on more albums.
+  people_filter:
+    # Only words for people in general: "no selfies" or a model's "group photo" avoid must not empty the cut.
+    words: [people, person, persons, human, humans, anyone, anybody, nobody]
+    prompts: ["a photo of people", "a photo"]
+    min_prob: 0.5
   contact_sheet: {cell_px: 128, max_cells: 100}
 
 planner:
@@ -144,6 +190,7 @@ planner:
   w_jump: 0.6
   w_contrast: 0.6
   w_chrono: 1.0
+  w_timeline: 4.0               # story order: slot j draws from the same fraction of the album (capture-time rank)
   chrono_tol_s: 60
   w_reuse: 2.0
   max_per_cluster: 1
@@ -166,12 +213,8 @@ render:
   export: {width: 1920, height: 1080, crf: 18}
   audio_bitrate: "192k"
   max_crop_loss: 0.25             # 4:3 (25% loss) is cropped to fill; anything wider/taller gets blurred fill
-  pano_aspect: 2.5
   blur_sigma: 30
   blur_darken: -0.15
-  kb_base: 0.04
-  kb_gain: 0.08
-  kb_max_pan: 0.03
   fill_blur_oversize: 1.15
   workers: 8
   # per-shot render cache: unchanged shots are reused across renders and recuts.
@@ -194,7 +237,6 @@ songpick:                         # phase 12: pick a song from the user's listen
   sig_weight: 0.5                 # affinity = plays_window * lift ** sig_weight ("song of that period")
   min_window_plays: 2             # a candidate needs at least this many real plays in the period
   shortlist_size: 5
-  alpha: 1.0                      # score = alpha * affinity + (1 - alpha) * vibe; 1.0 until a vibe stage exists
   w_sources: {export: 1.0, recent: 1.0, top: 1.0}   # per-source affinities (each max-normalized) are summed with these weights
   default_mode: release           # app default: release (songs that came out around the photos) | vibe | export
   # Export mode: listening window centered on the photos' median date, total width by photo age in years
@@ -209,9 +251,54 @@ songpick:                         # phase 12: pick a song from the user's listen
     max_before_days: 1095         # stop widening here, then fall back to "best vibe fit" with a note
     # album/track names with these words carry a re-release date (remaster, compilation), not the song's own
     unreliable_words: ["remaster", "remastered", "deluxe", "anniversary", "greatest hits", "best of", "collection", "edition", "expanded"]
+  vibe:                           # 12.8 stage A: the song's tags (Last.fm, MusicBrainz) vs the photos (CLIP + mood)
+    enabled: true
+    max_tracks: 40                # tags are looked up for at most this many songs (best listening affinity first)
+    # score = alpha * affinity + (1 - alpha) * vibe, per mode: listening still counts most where it means "back then"
+    alpha_by_mode: {release: 0.3, vibe: 0.15, export: 0.5}
+    w_clip: 0.5                   # vibe = weighted mean of the available terms (CLIP tag match, mood match)
+    w_mood: 0.5
+    templates: ["a photo that feels {}", "a {} moment"]   # each tag is embedded with these CLIP text prompts
+    tag_mood_file: configs/tag_mood.tsv   # tag -> valence, arousal in [-1, 1] (hand-set, Russell's circumplex)
+    top_tags: 8                   # tags kept per song (best first)
+    min_tag_weight: 10            # Last.fm counts are 0-100 relative to the song's top tag; MusicBrainz votes rescaled
+    reason_tags: 3                # tags named in the "why this song" line
+    artist_tag_weight: 0.5        # a song with few tags of its own gets its artist's tags at this weight
+    junk_tags: ["seen live", "favorites", "favourites", "favorite", "favourite", "favorite songs", "my favorite",
+                "love", "loved", "awesome", "beautiful", "amazing", "good", "best", "cool", "spotify", "albums i own",
+                "under 2000 listeners", "check out", "all", "music", "song", "songs", "playlist", "my music"]
+    # album mood = tanh((mean raw CLIP mood pole score - center) / scale); raw = 100 * (cos(high) - cos(low)),
+    # see features/mood.py. Calibrated 2026-11-17 with scripts/calibrate_album_mood.py on the 133 CUFED event albums
+    # + the demo and eval albums (RESULTS.md): center = their mean, scale = their std.
+    album_mood_center: {valence: 0.03, arousal: 0.55}
+    album_mood_scale: {valence: 1.53, arousal: 2.18}
+    mood_word_min: 0.2            # |valence| or |arousal| below this counts as neutral in the reason line
+    lastfm:
+      api_key_env: "LASTFM_API_KEY"
+      url: "https://ws.audioscrobbler.com/2.0/"
+      timeout_s: 5
+      workers: 4                  # parallel requests (Last.fm asks for at most ~5 per second)
+      min_tags: 3                 # fewer track tags than this -> add the artist's tags
+    musicbrainz:                  # fills gaps without a key (genres + tags); 1 request per second
+      url: "https://musicbrainz.org/ws/2/"
+      user_agent: "bac_prototype/0.1 (https://github.com/AndrewL1698/montage)"
+      interval_s: 1.1
+      max_lookups: 10             # artists looked up per suggestion (one request each, cached per process)
+      min_score: 90               # search match score (0-100) needed to trust the artist found
+      timeout_s: 5
+  sentiment:                      # 12.9: the song's own audio mood (MERT head, music.emotion) vs the photos' mood
+    enabled: true                 # used only when the user ticks the YouTube box before Suggest songs
+    max_songs: 6                  # audio is fetched and analyzed for this many of the best stage A songs
+    w_sent: 0.5                   # vibe = weighted mean of the CLIP tag match (vibe.w_clip) and the audio mood match
+    workers: 3                    # parallel YouTube fetches (analysis runs one song at a time on the GPU)
+    budget_s: 90                  # no new song is analyzed after this many seconds; the rest keep their tag vibe
+    # song mood = tanh((mean head output over the default excerpt - center) / scale). Calibrate with
+    # scripts/calibrate_song_mood.py (DEAM test + full songs): center = their mean, scale = their std.
+    song_mood_center: {valence: 0.11, arousal: 0.16}   # 2026-11-26, 232 DEAM songs (RESULTS.md)
+    song_mood_scale: {valence: 0.2, arousal: 0.25}
   spotify:                        # "Connect Spotify" (OAuth with PKCE; read-only listening data)
     client_id_env: "SPOTIFY_CLIENT_ID"
-    redirect_uri: "https://andrewl1698.github.io/bac_prototype/spotify/callback.html"
+    redirect_uri: "https://andrewl1698.github.io/montage/spotify/callback.html"
     scopes: ["user-read-recently-played", "user-top-read"]
     # Where the callback page may send the browser back. docs/spotify/callback.html (allowed()) hardcodes the
     # same hosts (a static page cannot read this file): change both together (tests check they match).

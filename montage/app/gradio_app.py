@@ -1,4 +1,5 @@
-"""Gradio app: upload media + song + brief -> beat-synced cut; notes/recut, storyboard, under-the-hood, compare.
+"""Gradio app: `/` is the everyday flow (add media, pick a song, Generate, then revise); `/lab` is the full app for the
+team (Advanced, under-the-hood, compare, rate). Spec: docs/spec/24_simple_ui.md.
 
     python -m montage.app.gradio_app --share [--port 7860]
 On Colab start it through the job runner: scripts/run_job.py --name app -- python -m montage.app.gradio_app --share
@@ -6,21 +7,33 @@ On Colab start it through the job runner: scripts/run_job.py --name app -- pytho
 
 import argparse
 import functools
+import html
 import json
 import os
+import threading
 import traceback
+from pathlib import Path
+from types import SimpleNamespace
 
 import gradio as gr
 
 from montage import paths
+from montage.app import gallery
 from montage.app.demo_mode import demo_albums, demo_songs  # noqa: F401  (also re-exported for callers)
+from montage.app.theme import CSS, THEME
+from montage.features.clip_encoder import get_clip
 from montage.log import get_logger
 from montage.types import UserError
 
 log = get_logger("app")
 BRIEF_PLACEHOLDER = ("Warm, nostalgic summer recap. Open slow on the beach at sunrise, build through the road trip, "
                      "save the party for the drop, end on the sunset. Skip anything blurry.")
-
+SHOT_IDLE = "*No shot selected. Click a shot in the timeline above.*"  # theme.py mutes em in the Revise panel
+NO_CHANGES = "No changes yet. Keep or remove shots, or write a note."
+LOCKED = ("Your montages are hidden while this app has no password: add the Colab Secret APP_PASSWORD "
+          "(MONTAGE_APP_PASSWORD) and restart the app.")
+SP_HOWTO = ("Press **Connect Spotify** at the top before adding photos (it reloads this page; read-only: recent "
+            "plays and top songs), then choose how to pick and press **Suggest songs**.")
 
 def status_line(res, edl, st) -> str:
     fb = set(res.fallbacks)
@@ -30,6 +43,13 @@ def status_line(res, edl, st) -> str:
     beats = "librosa" if "beats:librosa" in fb else "Beat This!"
     return (f"Director: {director} | Emotion: {emotion} | Importance: {imp} | Beats: {beats} | "
             f"{len(edl.shots)} shots | {st.music.tempo:.0f} BPM")
+
+
+def readout_html(tempo="---", shots="--", length="-:--", director="--", idle=True) -> str:
+    cells = [("Tempo", f"{tempo} BPM", "lit"), ("Shots", shots, ""), ("Length", length, ""),
+             ("Director", director, "word")]
+    return (f'<div class="readout{" idle" if idle else ""}">'
+            + "".join(f'<span><em>{k}</em><b class="{c}">{v}</b></span>' for k, v, c in cells) + "</div>")
 
 
 def plan_markdown(plan, profile=None) -> str:
@@ -56,9 +76,11 @@ def plan_markdown(plan, profile=None) -> str:
     return "\n\n".join(lines)
 
 
-def build_app():
+def build_app(locked: bool = False):
+    """locked: the app is on a public share link without a password, so the gallery endpoints refuse."""
     from montage import pipeline
     from montage.app.storyboard import gallery_items
+    from montage.music.profile import mmss
 
     def outputs_for(res, ui):
         edl = pipeline.load_edl(res.run_id)
@@ -66,16 +88,69 @@ def build_app():
         st = pipeline.state(s)
         rd = paths.run_dir(res.run_id)
         cands = {c.id: c for c in st.media.candidates}
+        shots = [sh for sh in edl.shots if sh.candidate_id in cands]
+        board = [[t, cap, sh.candidate_id] for (t, cap), sh in zip(gallery_items(edl, cands), shots)]
         ui = dict(ui or {})
-        ui.update(session_id=s.session_id, run_id=res.run_id, selected=None,
-                  pins=list(s.pins), excluded=list(s.excluded))
+        # labels outlive the cut: an excluded shot drops out of the next EDL but should still read as "0:12 a003"
+        labels = {**ui.get("labels", {}), **{c: " ".join(cap.split()[:2]) for _, cap, c in board}}
+        # applied_* = what the last cut used; the Changes list is the difference to what the user has set since
+        ui.update(session_id=s.session_id, run_id=res.run_id, selected=None, current_video=res.video_path,
+                  pins=list(s.pins), excluded=list(s.excluded), applied_pins=list(s.pins),
+                  applied_excluded=list(s.excluded), board=board, labels=labels)
         timings = [[k, round(v, 2)] for k, v in res.timings.items()]
         notes = "\n".join(f"- {n}" for n in s.notes_history) or "(no notes yet)"
         warn = ("\n\n" + "\n".join(f"> {n}" for n in edl.notes)) if edl.notes else ""
         return (res.video_path, status_line(res, edl, st), res.editor_note + warn, plan_markdown(edl.plan),
-                json.dumps(json.loads(edl.plan.model_dump_json()), indent=1), gallery_items(edl, cands),
+                json.dumps(json.loads(edl.plan.model_dump_json()), indent=1), marked(ui),
                 str(rd / "curves.png") if (rd / "curves.png").exists() else None,
-                str(rd / "costs.png") if (rd / "costs.png").exists() else None, timings, notes, ui)
+                str(rd / "costs.png") if (rd / "costs.png").exists() else None, timings, notes, ui,
+                recut_update(ui), gr.update(interactive=True), gr.update(interactive=True), *pin_buttons(ui),
+                SHOT_IDLE,
+                readout_html(f"{st.music.tempo:.0f}", len(edl.shots), mmss(edl.shots[-1].end) if edl.shots else "-:--",
+                             "Claude" if edl.plan.source == "llm" else "Built-in", idle=False),
+                gr.update(variant="secondary"),  # once a cut exists, Recut is the primary action
+                None, changes_html(ui), "", restore_update(ui),  # shot frame, Changes, note box (sent), put-back
+                ui.get("montage_id", ""))
+
+    def outputs_for_run(run_id, ui):
+        from montage.types import RunResult
+        p = paths.data_root() / "runs" / run_id / "result.json"
+        return outputs_for(RunResult.model_validate_json(p.read_text(encoding="utf-8")), ui)
+
+    def marked(ui):
+        # caption = "0:04 a002" (+ " · kept" / " · out"): the timecode always fits; theme.py keys marks off the suffix
+        pins, excl = ui.get("pins", []), ui.get("excluded", [])
+        return [(t, ui["labels"][c] + (" · kept" if c in pins else " · out" if c in excl else ""))
+                for t, _, c in ui.get("board", [])]
+
+    def changes(ui):
+        lab = lambda c: ui.get("labels", {}).get(c, c)  # noqa: E731
+        p, e = ui.get("pins", []), ui.get("excluded", [])
+        ap, ae = ui.get("applied_pins", []), ui.get("applied_excluded", [])
+        return ([f"Keep {lab(c)}" for c in p if c not in ap] + [f"Stop keeping {lab(c)}" for c in ap if c not in p]
+                + [f"Remove {lab(c)}" for c in e if c not in ae] + [f"Put back {lab(c)}" for c in ae if c not in e])
+
+    def changes_html(ui):
+        # a live region so screen readers hear each Keep/Remove; "Removed earlier" is the undo path after a recut
+        rows, lab = changes(ui), ui.get("labels", {})
+        gone = [lab.get(c, c) for c in ui.get("applied_excluded", []) if c in ui.get("excluded", [])]
+        body = (f"<ul>{''.join(f'<li>{html.escape(r)}</li>' for r in rows)}</ul>" if rows
+                else f'<p class="idle">{NO_CHANGES}</p>')
+        if gone:
+            body += f'<p class="idle">Removed earlier: {html.escape(", ".join(gone))}</p>'
+        return f'<div role="status" aria-live="polite">{body}</div>'
+
+    def restore_update(ui):
+        return gr.update(interactive=bool(ui.get("excluded")))
+
+    def recut_update(ui):
+        n = len(changes(ui))
+        return gr.update(value=f"Recut · {n} change{'s' * (n > 1)}" if n else "Recut", interactive=True)
+
+    def pin_buttons(ui):
+        c = ui.get("selected")
+        return (gr.update(value="Stop keeping" if c in ui.get("pins", []) else "Keep", interactive=bool(c)),
+                gr.update(value="Put back" if c in ui.get("excluded", []) else "Remove", interactive=bool(c)))
 
     def friendly(fn):
         @functools.wraps(fn)  # keeps the signature so Gradio still injects gr.Progress
@@ -95,26 +170,37 @@ def build_app():
         return [str(paths.data_root() / "demo" / album)] if album else [f if isinstance(f, str) else f.name
                                                                          for f in (files or [])]
 
-    @friendly
-    def on_generate(files, album, song_file, song_choice, brief, seed, target_len, excerpt_start, thumbs, system, ui,
-                    progress=gr.Progress()):
-        from montage import config
-        media = media_list(files, album)
-        song = str(paths.data_root() / "demo" / "songs" / song_choice) if song_choice else song_file
-        if not media:
-            raise UserError("Add photos and videos, or pick a demo album.")
-        if not song:
-            raise UserError("Add a song, or pick a demo song.")
-        over = {}
-        if target_len:
-            over["target_length_s"] = float(min(60, max(45, target_len)))
-        if excerpt_start not in (None, ""):
-            over.update(excerpt_hint="custom", excerpt_start_s=float(excerpt_start))
-        with config.override({"director.send_thumbnails": bool(thumbs)}):
-            res = pipeline.generate(media, song, brief or "", seed=int(seed or 0), system=system or "full",
-                                    progress=lambda f, m: progress(f, desc=m), overrides=over or None)
-        return outputs_for(res, ui)
+    def song_path(song_file, song_choice):
+        return str(paths.data_root() / "demo" / "songs" / song_choice) if song_choice else song_file
 
+    def generate_fn(save: bool):
+        """save: the everyday page keeps uploads on Drive and saves the montage (spec 24 section 6.1); /lab doesn't."""
+        @friendly
+        def on_generate(files, album, song_file, song_choice, brief, seed, target_len, excerpt_start, thumbs, system,
+                        ui, progress=gr.Progress()):
+            from montage import config
+            media, song = media_list(files, album), song_path(song_file, song_choice)
+            if not media:
+                raise UserError("Add photos and videos, or pick a demo album.")
+            if not song:
+                raise UserError("Add a song, or pick a demo song.")
+            if save:
+                progress(0.01, desc="saving your uploads")
+                media, song = [gallery.keep_upload(p) for p in media], gallery.keep_upload(song)
+            over = {}
+            if target_len:
+                over["target_length_s"] = float(min(60, max(45, target_len)))
+            if excerpt_start not in (None, ""):
+                over.update(excerpt_hint="custom", excerpt_start_s=float(excerpt_start))
+            with config.override({"director.send_thumbnails": bool(thumbs)}):
+                res = pipeline.generate(media, song, brief or "", seed=int(seed or 0), system=system or "full",
+                                        progress=lambda f, m: progress(f, desc=m), overrides=over or None)
+            if save:
+                ui = {**(ui or {}), "montage_id": gallery.save_new(res.run_id, brief or "").id}
+            return outputs_for(res, ui)
+        return on_generate
+
+    # Recut and Export update the saved montage when there is one (never on /lab: its cuts have no montage_id)
     @friendly
     def on_recut(note, ui, progress=gr.Progress()):
         ui = ui or {}
@@ -122,13 +208,65 @@ def build_app():
             raise UserError("Generate a cut first.")
         res = pipeline.recut(ui["session_id"], note=note or None, pins=ui.get("pins"), excluded=ui.get("excluded"),
                              progress=lambda f, m: progress(f, desc=m))
+        if ui.get("montage_id"):
+            gallery.follow(ui["montage_id"], res.run_id)
         return outputs_for(res, ui)
 
     @friendly
     def on_export(ui, progress=gr.Progress()):
         if not (ui or {}).get("run_id"):
             raise UserError("Generate a cut first.")
-        return pipeline.export(ui["run_id"], progress=lambda f, m: progress(f, desc=m))
+        video = pipeline.export(ui["run_id"], progress=lambda f, m: progress(f, desc=m))
+        if ui.get("montage_id"):
+            gallery.mark_exported(ui["montage_id"], ui["run_id"])
+        return gr.update(value=video, visible=True)
+
+    # ---- Phase 24.1a: My montages endpoints (the React dashboard and editor call these) ----
+    def unlocked():
+        if locked:
+            raise UserError(LOCKED)
+
+    def montage_extras(m):
+        return Path(m.song_path).stem, m.brief, m.title
+
+    @friendly
+    def on_open_montage(montage_id, progress=gr.Progress()):
+        unlocked()
+        m = gallery.get(montage_id)
+        # after a runtime recycle this rebuilds the session from the cached features (with progress)
+        pipeline.state(pipeline.session_for_run(m.latest_run), lambda f, msg: progress(f, desc=msg))
+        return *outputs_for_run(m.latest_run, {"montage_id": m.id}), *montage_extras(m)
+
+    @friendly
+    def on_regenerate(montage_id, song_file, song_choice, brief, progress=gr.Progress()):
+        # a new song can't be a recut: a fresh generate on the same media, kept in the same montage
+        unlocked()
+        m = gallery.get(montage_id)
+        song = song_path(song_file, song_choice)
+        song = gallery.keep_upload(song) if song else m.song_path
+        res = pipeline.generate(m.media_paths, song, brief or "", progress=lambda f, msg: progress(f, desc=msg))
+        m = gallery.follow(m.id, res.run_id, brief=brief or "") or m
+        return *outputs_for(res, {"montage_id": m.id}), *montage_extras(m)
+
+    @friendly
+    def list_montages() -> list[dict]:
+        """My montages, most recently changed first."""
+        unlocked()
+        return gallery.listing()
+
+    @friendly
+    def rename_montage(montage_id: str, title: str) -> list[dict]:
+        """Rename a montage; returns the updated list."""
+        unlocked()
+        gallery.rename(montage_id, title)
+        return gallery.listing()
+
+    @friendly
+    def delete_montage(montage_id: str) -> list[dict]:
+        """Delete a montage with its cuts and uploads no other montage uses; returns the updated list."""
+        unlocked()
+        gallery.delete(montage_id)
+        return gallery.listing()
 
     @friendly
     def on_naive(ui, progress=gr.Progress()):
@@ -143,23 +281,20 @@ def build_app():
     def on_select(ui, evt: gr.SelectData):
         ui = dict(ui or {})
         if not ui.get("run_id"):
-            return "", ui
-        edl = pipeline.load_edl(ui["run_id"])
-        shot = edl.shots[evt.index]
-        ui["selected"] = shot.candidate_id
-        sc = shot.scores
-        txt = (f"**{shot.asset_id}** ({shot.kind}, {shot.framing}) at {shot.start:.1f}-{shot.end:.1f}s\n\n"
-               f"**Why:** {shot.reason}\n\nimportance {sc.importance:.2f} | mood cost {sc.mood:.2f} | "
-               f"director {sc.director:+.2f} | transition cost {sc.pairwise_in:.2f}\n\n"
-               f"Pinned: {', '.join(ui.get('pins', [])) or '-'} | Excluded: {', '.join(ui.get('excluded', [])) or '-'}")
-        return txt, ui
+            return SHOT_IDLE, ui, *pin_buttons(ui), None
+        thumb, _, cid = ui["board"][evt.index]
+        shot = next(sh for sh in pipeline.load_edl(ui["run_id"]).shots if sh.candidate_id == cid)
+        ui.update(selected=cid, selected_idx=evt.index)
+        # engine scores stay in the Lab's score chart; the card says it in words
+        return (f"**{mmss(shot.start)}** {shot.asset_id} · {shot.kind}  \nWhy: {shot.reason}", ui, *pin_buttons(ui),
+                thumb)
 
     def toggle(kind):
         def fn(ui):
             ui = dict(ui or {})
             c = ui.get("selected")
             if not c:
-                return "Select a storyboard shot first.", ui
+                return gr.update(), ui, gr.update(), *pin_buttons(ui), gr.update(), gr.update()
             lst = list(ui.get(kind, []))
             other = "excluded" if kind == "pins" else "pins"
             if c in lst:
@@ -168,9 +303,23 @@ def build_app():
                 lst.append(c)
                 ui[other] = [x for x in ui.get(other, []) if x != c]
             ui[kind] = lst
-            return (f"Pinned: {', '.join(ui.get('pins', [])) or '-'} | Excluded: {', '.join(ui.get('excluded', [])) or '-'}"
-                    " (applies on the next Recut)"), ui
+            return revised(ui)
         return fn
+
+    def revised(ui):
+        return (changes_html(ui), ui, gr.update(value=marked(ui), selected_index=ui.get("selected_idx")),
+                *pin_buttons(ui), recut_update(ui), restore_update(ui))
+
+    def put_back_all(ui):
+        ui = dict(ui or {})
+        ui["excluded"] = []
+        return revised(ui)
+
+    def pick_source(src):
+        # clear the hidden input so it can never silently win in on_generate
+        if not src.startswith("Demo"):
+            return gr.update(visible=True), gr.update(visible=False, value="")
+        return gr.update(visible=False, value=None), gr.update(visible=True)
 
     def on_load_pair(rs):
         import random
@@ -216,10 +365,11 @@ def build_app():
         return songpick_ui.paste_code(text)
 
     @friendly
-    def on_sp_suggest(files, album, hist_files, sp, mode, progress=gr.Progress()):
-        progress(0.2, desc="reading capture dates")
+    def on_sp_suggest(files, album, hist_files, sp, mode, yt_ok, progress=gr.Progress()):
+        progress(0.02, desc="reading your photos")
         hist = [f if isinstance(f, str) else f.name for f in (hist_files or [])]
-        choices, pick, md = songpick_ui.suggest(media_list(files, album), hist or None, sp, mode)
+        choices, pick, md = songpick_ui.suggest(media_list(files, album), hist or None, sp, mode,
+                                                progress=lambda f, m: progress(f, desc=m), youtube_ok=bool(yt_ok))
         return gr.Radio(choices=choices, value=choices[0][1] if choices else None), pick, md
 
     @friendly
@@ -227,115 +377,306 @@ def build_app():
         progress(0.2, desc="finding the song on YouTube")
         path, md = songpick_ui.use_song(choice, pick, bool(yt_ok))
         if path is None:  # fetch off or blocked: keep the Song box as it is, show the manual route
-            return gr.update(), gr.update(), md
-        return path, "", md
+            return gr.update(), gr.update(), md, gr.update()
+        return path, "", md, "Upload song"  # show the Song box the picked song lands in
 
-    with gr.Blocks(title="Montage: AI music video editor") as demo:
-        gr.Markdown("# Montage\nYou direct, the music sets the timing, the system does the rest.")
-        ui = gr.State({})
-        with gr.Row():
-            with gr.Column(scale=4):
-                files = gr.File(label="Photos and videos", file_count="multiple")
-                album = gr.Dropdown(choices=[""] + demo_albums(), value="", label="...or a demo album")
-                sp_state = gr.State({})
-                sp_pick = gr.State(None)
-                with gr.Accordion("Pick a song for me (Spotify)", open=False):
-                    gr.Markdown("Connect Spotify first (read-only: recent plays and top songs), then add photos, "
-                                "choose how to pick, and press **Suggest songs**. Connecting reloads this page.")
-                    from montage.config import get_config as _cfg
-                    sp_mode = gr.Radio(label="How to pick", choices=songpick_ui.MODE_CHOICES,
-                                       value=_cfg().songpick.default_mode)
+    # ---- Phase 24.0: the everyday page `/` (three steps, then the cut) and the team lab `/lab` (today's full app) ----
+    def can_generate(files, album, song_file, song_choice):
+        return gr.update(interactive=bool(media_list(files, album)) and bool(song_file or song_choice))
+
+    def summary_md(files, album, song_file, song_choice, brief):
+        if album:
+            n = sum(1 for p in (paths.data_root() / "demo" / album).iterdir() if p.is_file() and p.name[0] != ".")
+        else:
+            n = len(files or [])
+        brief = (brief or "").strip()
+        about = f'"{brief[:60]}…"' if len(brief) > 60 else f'"{brief}"' if brief else "no brief"
+        return f"{n} photos and videos · {Path(song_choice or song_file or '').stem} · {about}"
+
+    def run_line(ui):
+        return f"run {(ui or {}).get('run_id', '')}"
+
+    def after_cut(files, album, song_file, song_choice, brief, ui):
+        # the steps fold into a one-line summary; the cut and its Revise panel take the page
+        return (summary_md(files, album, song_file, song_choice, brief), gr.update(visible=True),
+                gr.update(visible=False), gr.update(visible=True), run_line(ui))
+
+    @friendly
+    def on_open_run(run_id, ui):
+        run_id = (run_id or "").strip()
+        if not run_id.replace("_", "").replace("-", "").isalnum() or not (paths.data_root() / "runs" / run_id /
+                                                                           "result.json").exists():
+            raise UserError("No run with that id. Copy it from under the video on the main page.")
+        return outputs_for_run(run_id, ui)
+
+    def pick_links(src):
+        demo_on = src.startswith("Demo")
+        return gr.update(visible=not demo_on), gr.update(visible=demo_on)
+
+    def step(n, title):
+        gr.Markdown(f'<span class="num">{n}</span>{title}', elem_classes="step-title")
+
+    def songpick_panel(c, how_to):
+        with gr.Accordion("Pick a song for me (Spotify)", open=False):
+            gr.Markdown(how_to)
+            from montage.config import get_config as _cfg
+            c.sp_mode = gr.Radio(label="How to pick", choices=songpick_ui.MODE_CHOICES, value=_cfg().songpick.default_mode)
+            c.sp_hist = gr.File(label="Your Spotify history (data export JSON files)", file_count="multiple",
+                                file_types=[".json"], visible=_cfg().songpick.default_mode == "export")
+            c.sp_yt = gr.Checkbox(label="Fetch the audio of the top suggested songs from YouTube, to match how "
+                                        "they sound (only for songs you're allowed to use)",
+                                  value=_cfg().songpick.youtube.enabled)
+            c.sp_suggest = gr.Button("Suggest songs")
+            c.sp_choice = gr.Radio(label="Suggested songs", choices=[])
+            c.sp_md = gr.Markdown("")
+            c.sp_use = gr.Button("Use this song")
+            with gr.Accordion("Spotify page asked you to paste a code?", open=False):
+                c.sp_code = gr.Textbox(label="Code from the Spotify sign-in page")
+                c.sp_code_btn = gr.Button("Finish connecting")
+
+    def advanced_panel(c):
+        c.seed = gr.Number(label="Seed", value=0, precision=0)
+        c.target_len = gr.Number(label="Target length (0 = auto, 45-60)", value=0, precision=0)
+        c.excerpt_start = gr.Textbox(label="Excerpt start override (seconds, blank = auto)", value="")
+        c.thumbs = gr.Checkbox(label="Let the director see thumbnails", value=False)
+        c.system = gr.Dropdown(choices=["full", "naive", "beat_random", "greedy"], value="full", label="System")
+
+    def monitor(c):
+        c.video = gr.Video(label="Preview", show_label=False, interactive=False, elem_id="monitor")
+        c.readout = gr.HTML(readout_html(), elem_id="readout")
+
+    def director_notes(c):
+        c.note_md = gr.Markdown("Your editor's note about each cut shows up here.", elem_id="editor-note")
+        c.notes_md = gr.Markdown("(no notes yet)", elem_classes="muted")
+        with gr.Accordion("The plan", open=False):
+            c.plan_md = gr.Markdown("")
+
+    def revise_panel(c, visible=True):
+        # the whole revise loop in one panel, in task order: pick a shot, keep/remove it, note, recut
+        with gr.Column(elem_id="timeline", elem_classes="ws-panel", visible=visible) as c.revise:
+            gr.Markdown('Revise<span class="hint">pick a shot, keep or remove it, add a note, then recut</span>',
+                        elem_classes="panel-title")
+            c.gallery = gr.Gallery(label="Storyboard", show_label=False, rows=1, height=114, object_fit="cover",
+                                   allow_preview=False, buttons=[], elem_id="strip")
+            with gr.Row(elem_id="revise"):
+                with gr.Column(scale=4, min_width=280):
+                    gr.Markdown("Selected shot", elem_classes="signpost")
                     with gr.Row():
-                        sp_connect = gr.Button("Connect Spotify")
-                        sp_suggest = gr.Button("Suggest songs")
-                    sp_status = gr.Markdown("")
-                    sp_url_in = gr.Textbox(visible=False)
-                    sp_url_out = gr.Textbox(visible=False)
-                    sp_hist = gr.File(label="Your Spotify history (data export JSON files)", file_count="multiple",
-                                      file_types=[".json"], visible=_cfg().songpick.default_mode == "export")
-                    sp_choice = gr.Radio(label="Suggested songs", choices=[])
-                    sp_md = gr.Markdown("")
-                    sp_yt = gr.Checkbox(label="Fetch the song's audio from YouTube (only for songs you're allowed to use)",
-                                        value=_cfg().songpick.youtube.enabled)
-                    sp_use = gr.Button("Use this song")
-                    with gr.Accordion("Spotify page asked you to paste a code?", open=False):
-                        sp_code = gr.Textbox(label="Code from the Spotify sign-in page")
-                        sp_code_btn = gr.Button("Finish connecting")
-                song_file = gr.Audio(label="Song", type="filepath")
-                song_choice = gr.Dropdown(choices=[""] + demo_songs(), value="", label="...or a demo song")
-                brief = gr.Textbox(label="Director's brief", lines=4, placeholder=BRIEF_PLACEHOLDER)
-                with gr.Accordion("Advanced", open=False):
-                    seed = gr.Number(label="Seed", value=0, precision=0)
-                    target_len = gr.Number(label="Target length (0 = auto, 45-60)", value=0, precision=0)
-                    excerpt_start = gr.Textbox(label="Excerpt start override (seconds, blank = auto)", value="")
-                    thumbs = gr.Checkbox(label="Let the director see thumbnails", value=False)
-                    system = gr.Dropdown(choices=["full", "naive", "beat_random", "greedy"], value="full", label="System")
-                with gr.Row():
-                    gen_btn = gr.Button("Generate", variant="primary")
-                    exp_btn = gr.Button("Export 1080p")
-                export_file = gr.File(label="1080p export")
-            with gr.Column(scale=6):
-                video = gr.Video(label="Preview")
-                status = gr.Markdown("")
-                note_md = gr.Markdown("")
-                plan_md = gr.Markdown("")
-                with gr.Accordion("Director's plan (JSON)", open=False):
-                    plan_json = gr.Code(language="json")
-        with gr.Row():
-            with gr.Column(scale=4):
-                note_box = gr.Textbox(label="Notes for the editor", placeholder="slower at the start, more of the beach")
-                recut_btn = gr.Button("Recut", variant="primary")
-                notes_md = gr.Markdown("(no notes yet)")
-            with gr.Column(scale=6):
-                gallery = gr.Gallery(label="Storyboard", columns=8, height=260, allow_preview=False)
-                shot_md = gr.Markdown("")
-                with gr.Row():
-                    pin_btn = gr.Button("Pin shot")
-                    excl_btn = gr.Button("Exclude shot")
-        with gr.Tab("Under the hood"):
-            curves = gr.Image(label="Music curves and cuts", type="filepath")
-            costs = gr.Image(label="Per-shot score components", type="filepath")
-            timings = gr.Dataframe(headers=["stage", "seconds"], label="Stage timings")
-        with gr.Tab("Compare"):
-            naive_btn = gr.Button("Render naive cut")
-            with gr.Row():
-                naive_video = gr.Video(label="Naive cut (random shots, fixed 2 s cuts)")
-                cur_video = gr.Video(label="Current cut")
-        with gr.Tab("Rate"):
-            gr.Markdown("Which cut is better? Two versions of the same album and song; the order is random.")
-            rate_state = gr.State({})
-            with gr.Row():
-                rater = gr.Textbox(label="Your name (optional)", scale=3)
-                load_pair = gr.Button("Load a pair", scale=1)
-            with gr.Row():
-                left_video = gr.Video(label="Left")
-                right_video = gr.Video(label="Right")
-            with gr.Row():
-                left_btn = gr.Button("Left better")
-                tie_btn = gr.Button("Tie")
-                right_btn = gr.Button("Right better")
-            vote_md = gr.Markdown("")
+                        c.shot_img = gr.Image(type="filepath", interactive=False, show_label=False, buttons=[],
+                                              elem_id="shot-card", scale=1, min_width=140)
+                        with gr.Column(scale=1, min_width=140):
+                            c.shot_md = gr.Markdown(SHOT_IDLE, elem_id="shot-why")
+                            with gr.Row():
+                                c.pin_btn = gr.Button("Keep", size="sm", interactive=False, min_width=90)
+                                c.excl_btn = gr.Button("Remove", size="sm", interactive=False, min_width=90)
+                with gr.Column(scale=4, min_width=240):
+                    c.note_box = gr.Textbox(label="Note for the editor", lines=4, elem_id="note-box",
+                                            placeholder="slower at the start, more of the beach…")
+                with gr.Column(scale=3, min_width=220):
+                    gr.Markdown("Changes", elem_classes="signpost")
+                    # Recut first: its label carries the count, so it stays above the fold however long the list gets
+                    c.recut_btn = gr.Button("Recut", variant="primary", interactive=False)
+                    c.changes_out = gr.HTML(changes_html({}), elem_id="changes")
+                    c.restore_btn = gr.Button("Put back removed shots", size="sm", interactive=False)
 
+    def under_the_hood(c):
+        c.curves = gr.Image(label="Music curves and cuts", type="filepath")
+        c.costs = gr.Image(label="Per-shot score components", type="filepath")
+        c.timings = gr.Dataframe(headers=["stage", "seconds"], label="Stage timings")
+        with gr.Accordion("Director's plan (JSON)", open=False):
+            c.plan_json = gr.Code(language="json")
+
+    def wire(c, api=""):
+        """Events both pages share. `api` prefixes the endpoint names: they must be unique across pages, and the
+        everyday page keeps the contract names (generate, recut, export)."""
+        # first 11 outputs are the /generate and /recut API contract (tests/test_app.py indexes them); append only
+        outs = [c.video, c.status, c.note_md, c.plan_md, c.plan_json, c.gallery, c.curves, c.costs, c.timings,
+                c.notes_md, c.ui, c.recut_btn, c.exp_btn, c.naive_btn, c.pin_btn, c.excl_btn, c.shot_md, c.readout,
+                c.gen_btn, c.shot_img, c.changes_out, c.note_box, c.restore_btn, c.montage_id]
+        revise_outs = [c.changes_out, c.ui, c.gallery, c.pin_btn, c.excl_btn, c.recut_btn, c.restore_btn]
+        c.media_src.change(pick_source, [c.media_src], [c.files, c.album])
+        c.song_src.change(pick_source, [c.song_src], [c.song_file, c.song_choice])
         # Drop ?spotify_code=&state= from the address bar once read: a refresh would retry a used-up code.
-        demo.load(on_sp_load, [sp_state], [sp_state, sp_status]).then(
+        demo.load(on_sp_load, [c.sp_state], [c.sp_state, c.sp_status]).then(
             None, None, None, js="() => { history.replaceState(null, '', location.pathname); }")
-        sp_connect.click(on_sp_connect, [sp_url_in], [sp_url_out, sp_status],
-                         js="(u) => window.location.href.split('?')[0].split('#')[0]"
-                         ).success(None, [sp_url_out], None, js="(u) => { if (u) { window.location.href = u; } }")
-        sp_code_btn.click(on_sp_paste, [sp_code], [sp_state, sp_status])
-        sp_mode.change(lambda m: gr.update(visible=m == "export"), [sp_mode], [sp_hist])
-        sp_suggest.click(on_sp_suggest, [files, album, sp_hist, sp_state, sp_mode], [sp_choice, sp_pick, sp_md])
-        sp_use.click(on_sp_use, [sp_choice, sp_pick, sp_yt], [song_file, song_choice, sp_md])
-        outs = [video, status, note_md, plan_md, plan_json, gallery, curves, costs, timings, notes_md, ui]
-        gen_btn.click(on_generate, [files, album, song_file, song_choice, brief, seed, target_len, excerpt_start,
-                                    thumbs, system, ui], outs, api_name="generate")
-        recut_btn.click(on_recut, [note_box, ui], outs, api_name="recut")
-        exp_btn.click(on_export, [ui], [export_file], api_name="export")
-        naive_btn.click(on_naive, [ui], [naive_video, cur_video], api_name="naive")
-        gallery.select(on_select, [ui], [shot_md, ui])
-        pin_btn.click(toggle("pins"), [ui], [shot_md, ui])
-        excl_btn.click(toggle("excluded"), [ui], [shot_md, ui])
-        video.change(lambda v, u: {**(u or {}), "current_video": v}, [video, ui], [ui])
+        c.sp_connect.click(on_sp_connect, [c.sp_url_in], [c.sp_url_out, c.sp_status],
+                           js="(u) => window.location.href.split('?')[0].split('#')[0]"
+                           ).success(None, [c.sp_url_out], None, js="(u) => { if (u) { window.location.href = u; } }")
+        c.sp_code_btn.click(on_sp_paste, [c.sp_code], [c.sp_state, c.sp_status])
+        c.sp_mode.change(lambda m: gr.update(visible=m == "export"), [c.sp_mode], [c.sp_hist])
+        c.sp_suggest.click(on_sp_suggest, [c.files, c.album, c.sp_hist, c.sp_state, c.sp_mode, c.sp_yt],
+                           [c.sp_choice, c.sp_pick, c.sp_md])
+        c.sp_use.click(on_sp_use, [c.sp_choice, c.sp_pick, c.sp_yt], [c.song_file, c.song_choice, c.sp_md, c.song_src])
+        # one pipeline run of each kind at a time across both pages (concurrency_id), as with one page before
+        gen = c.gen_btn.click(generate_fn(save=not api),
+                              [c.files, c.album, c.song_file, c.song_choice, c.brief, c.seed, c.target_len,
+                               c.excerpt_start, c.thumbs, c.system, c.ui], outs,
+                              api_name=api + "generate", show_progress_on=c.video, concurrency_id="generate")
+        # progress shows on the monitor only, not on every output panel (export's own output starts hidden)
+        rec = c.recut_btn.click(on_recut, [c.note_box, c.ui], outs, api_name=api + "recut", show_progress_on=c.video,
+                                concurrency_id="recut")
+        exp = c.exp_btn.click(on_export, [c.ui], [c.export_file], api_name=api + "export", show_progress_on=c.video,
+                              concurrency_id="export")
+        c.gallery.select(on_select, [c.ui], [c.shot_md, c.ui, c.pin_btn, c.excl_btn, c.shot_img])
+        c.pin_btn.click(toggle("pins"), [c.ui], revise_outs)
+        c.excl_btn.click(toggle("excluded"), [c.ui], revise_outs)
+        c.restore_btn.click(put_back_all, [c.ui], revise_outs)
+        return outs, gen, rec, exp
+
+    def page_state(c):
+        c.ui, c.sp_state, c.sp_pick = gr.State({}), gr.State({}), gr.State(None)
+        c.sp_url_in, c.sp_url_out = gr.Textbox(visible=False), gr.Textbox(visible=False)
+        c.montage_id = gr.Textbox(visible=False)  # last output of generate/recut: the saved montage ('' on /lab)
+
+    albums, songs = demo_albums(), demo_songs()
+    with gr.Blocks(title="Montage: AI music video editor", fill_width=True) as demo:
+        c = SimpleNamespace()
+        page_state(c)
+        with gr.Column(elem_id="home-head"):
+            gr.Markdown("# Montage\nYou direct, the music sets the timing, the system does the rest.", elem_id="wordmark")
+        with gr.Row(visible=False, elem_id="summary", equal_height=True) as c.summary_row:
+            c.summary = gr.Markdown("")
+            c.edit_btn = gr.Button("Edit", elem_classes="link", scale=0, min_width=60)
+        with gr.Column(elem_id="steps") as c.steps:
+            # Connecting reloads the page (Spotify sends the browser back), so it comes before step 1
+            with gr.Row(elem_id="connect", equal_height=True):
+                c.sp_connect = gr.Button("Connect Spotify (for song suggestions)", size="sm", scale=0, min_width=260)
+                gr.Markdown("Have Spotify? Connect first: it reloads this page.", elem_classes="muted")
+            c.sp_status = gr.Markdown("")
+            step(1, "Add photos and videos")
+            c.files = gr.File(label="Photos and videos", file_count="multiple", height=140, elem_id="media")
+            c.album = gr.Dropdown(choices=[""] + albums, value="", label="Demo album", visible=False)
+            with gr.Row(visible=bool(albums)):
+                c.sample_media = gr.Button("Try with sample photos", elem_classes="link", scale=0, min_width=60)
+                c.own_media = gr.Button("Use my own photos", elem_classes="link", visible=False, scale=0,
+                                        min_width=60)
+            step(2, "Pick a song")
+            c.song_file = gr.Audio(label="Song", type="filepath", elem_id="song")
+            c.song_choice = gr.Dropdown(choices=[""] + songs, value="", label="Demo song", visible=False)
+            with gr.Row(visible=bool(songs)):
+                c.sample_song = gr.Button("Use a sample song", elem_classes="link", scale=0, min_width=60)
+                c.own_song = gr.Button("Use my own song", elem_classes="link", visible=False, scale=0, min_width=60)
+            songpick_panel(c, SP_HOWTO)
+            step(3, "Director's brief (optional)")
+            c.brief = gr.Textbox(label="Director's brief", show_label=False, lines=3, placeholder=BRIEF_PLACEHOLDER,
+                                 elem_id="brief")
+            c.gen_btn = gr.Button("Generate", variant="primary", interactive=False, elem_id="generate")
+        with gr.Row(visible=False, elem_id="result") as c.result:
+            with gr.Column(scale=8, min_width=320, elem_id="monitor-col"):
+                monitor(c)
+                with gr.Row(elem_id="export-row", equal_height=True):
+                    c.run_md = gr.Markdown("", elem_classes="runid")
+                    c.exp_btn = gr.Button("Export 1080p", interactive=False, scale=0, min_width=150)
+            with gr.Column(scale=4, min_width=260, elem_classes="ws-panel"):
+                gr.Markdown("Director", elem_classes="panel-title")
+                director_notes(c)
+        revise_panel(c, visible=False)
+        # still endpoint inputs or outputs (the /generate contract), so they exist here, hidden, with defaults
+        with gr.Column(visible=False):
+            c.media_src = gr.Radio(["Upload media", "Demo album"], value="Upload media")
+            c.song_src = gr.Radio(["Upload song", "Demo song"], value="Upload song")
+            advanced_panel(c)
+            c.status = gr.Markdown("")
+            under_the_hood(c)
+            c.naive_btn = gr.Button("Render naive cut", interactive=False)
+            c.export_file = gr.File(label="1080p export")
+
+        outs, gen, rec, exp = wire(c)
+        # My montages (24.1a): API only for now; the React app (24.1b) is their UI. open_montage and regenerate
+        # are events on this page because they set its session state, which the next /recut and /export use.
+        with gr.Column(visible=False):
+            c.m_id, c.m_song, c.m_brief, c.m_title = (gr.Textbox() for _ in range(4))
+            c.m_open, c.m_regen = gr.Button("Open montage"), gr.Button("Regenerate")
+        extras = [c.m_song, c.m_brief, c.m_title]
+        c.m_open.click(on_open_montage, [c.m_id], outs + extras, api_name="open_montage", concurrency_id="generate")
+        c.m_regen.click(on_regenerate, [c.m_id, c.song_file, c.song_choice, c.brief], outs + extras,
+                        api_name="regenerate", concurrency_id="generate")
+        for fn in (list_montages, rename_montage, delete_montage):
+            gr.api(fn, api_name=fn.__name__)
+        c.sample_media.click(lambda: ("Demo album", albums[0]), None, [c.media_src, c.album])
+        c.own_media.click(lambda: "Upload media", None, [c.media_src])
+        c.sample_song.click(lambda: ("Demo song", songs[0]), None, [c.song_src, c.song_choice])
+        c.own_song.click(lambda: "Upload song", None, [c.song_src])
+        c.media_src.change(pick_links, [c.media_src], [c.sample_media, c.own_media])
+        c.song_src.change(pick_links, [c.song_src], [c.sample_song, c.own_song])
+        for box in (c.files, c.album, c.song_file, c.song_choice):
+            box.change(can_generate, [c.files, c.album, c.song_file, c.song_choice], [c.gen_btn])
+        # show the monitor at once, so the first Generate's progress has somewhere to appear
+        c.gen_btn.click(lambda: gr.update(visible=True), None, [c.result], queue=False, api_visibility="private")
+        gen.success(after_cut, [c.files, c.album, c.song_file, c.song_choice, c.brief, c.ui],
+                    [c.summary, c.summary_row, c.steps, c.revise, c.run_md])
+        gen.failure(lambda ui: gr.update(visible=bool((ui or {}).get("run_id"))), [c.ui], [c.result])
+        rec.success(run_line, [c.ui], [c.run_md])
+        c.edit_btn.click(lambda: gr.update(visible=True), None, [c.steps])
+        # Export renders the 1080p file, then the browser downloads it (no file box)
+        exp.success(None, [c.export_file], None, js="""(f) => { if (f && f.url) { const a = document.createElement('a');
+            a.href = f.url; a.download = f.orig_name || 'montage.mp4'; document.body.appendChild(a); a.click();
+            a.remove(); } }""")
+
+    with demo.route("Lab", "/lab", show_in_navbar=False):
+        c = SimpleNamespace()
+        page_state(c)
+        with gr.Row(elem_id="topbar", equal_height=True):
+            gr.Markdown("# Montage lab\nThe full app for the team: Advanced, Under the hood, Compare, Rate.",
+                        elem_id="wordmark")
+            # a run made on / (its id is under the video there) reopens here with its storyboard and Revise
+            c.run_in = gr.Textbox(placeholder="Run id", show_label=False, container=False, scale=0, min_width=240)
+            c.open_btn = gr.Button("Open", scale=0, min_width=80)
+            c.exp_btn = gr.Button("Export 1080p", interactive=False, scale=0, min_width=150)
+        with gr.Row(elem_id="workspace"):
+            with gr.Column(scale=3, min_width=260, elem_classes="ws-panel"):
+                gr.Markdown("Media", elem_classes="panel-title")
+                # Connecting reloads the page (Spotify sends the browser back), so it comes before the uploads
+                c.sp_connect = gr.Button("Connect Spotify (for song suggestions)", size="sm")
+                c.sp_status = gr.Markdown("")
+                # the source radios only show when demo media exists; they keep exactly one input live
+                c.media_src = gr.Radio(["Upload media", "Demo album"], value="Upload media", show_label=False,
+                                       container=False, visible=bool(albums))
+                c.files = gr.File(label="Photos and videos", file_count="multiple", height=140)
+                c.album = gr.Dropdown(choices=[""] + albums, value="", label="Demo album", visible=False)
+                c.song_src = gr.Radio(["Upload song", "Demo song"], value="Upload song", show_label=False,
+                                      container=False, visible=bool(songs))
+                c.song_file = gr.Audio(label="Song", type="filepath", elem_id="song")
+                c.song_choice = gr.Dropdown(choices=[""] + songs, value="", label="Demo song", visible=False)
+                songpick_panel(c, SP_HOWTO)
+                with gr.Accordion("Advanced", open=False):
+                    advanced_panel(c)
+            with gr.Column(scale=6, min_width=420, elem_id="monitor-col"):
+                monitor(c)
+                c.export_file = gr.File(label="1080p export", visible=False)
+            with gr.Column(scale=3, min_width=280, elem_classes="ws-panel"):
+                gr.Markdown("Director", elem_classes="panel-title")
+                c.brief = gr.Textbox(label="Director's brief", lines=4, placeholder=BRIEF_PLACEHOLDER, elem_id="brief")
+                c.gen_btn = gr.Button("Generate", variant="primary")
+                director_notes(c)
+        revise_panel(c)
+        with gr.Accordion("Lab", open=False, elem_id="lab"):
+            c.status = gr.Markdown("")
+            with gr.Tab("Under the hood"):
+                under_the_hood(c)
+            with gr.Tab("Compare"):
+                c.naive_btn = gr.Button("Render naive cut", interactive=False)
+                with gr.Row():
+                    naive_video = gr.Video(label="Naive cut (random shots, fixed 2 s cuts)")
+                    cur_video = gr.Video(label="Current cut")
+            with gr.Tab("Rate"):
+                gr.Markdown("Which cut is better? Two versions of the same album and song; the order is random.")
+                rate_state = gr.State({})
+                with gr.Row():
+                    rater = gr.Textbox(label="Your name (optional)", scale=3)
+                    load_pair = gr.Button("Load a pair", scale=1)
+                with gr.Row():
+                    left_video = gr.Video(label="Left")
+                    right_video = gr.Video(label="Right")
+                with gr.Row():
+                    left_btn = gr.Button("Left better")
+                    tie_btn = gr.Button("Tie")
+                    right_btn = gr.Button("Right better")
+                vote_md = gr.Markdown("")
+
+        outs, *_ = wire(c, api="lab_")
+        c.open_btn.click(on_open_run, [c.run_in, c.ui], outs, api_name="open_run", show_progress_on=c.video)
+        c.naive_btn.click(on_naive, [c.ui], [naive_video, cur_video], api_name="naive", show_progress_on=naive_video)
         load_pair.click(on_load_pair, [rate_state], [left_video, right_video, vote_md, rate_state], api_name="load_pair")
         for btn, choice in ((left_btn, "left"), (tie_btn, "tie"), (right_btn, "right")):
             btn.click(vote_handler(choice), [rater, rate_state], [vote_md, rate_state], api_name=f"vote_{choice}")
@@ -349,7 +690,8 @@ def served_paths() -> tuple[list[str], list[str]]:
     allowed = [str(paths.data_root() / "runs"), str(paths.scratch_dir("thumbs")),
                str(paths.data_root() / "demo" / "vote"), str(paths.data_root() / "demo" / "backups")]
     blocked = [str(paths.COLAB_ENV_FILE), str(paths.data_root() / "sessions"), str(paths.data_root() / "jobs"),
-               str(paths.cache_dir("youtube_audio"))]
+               str(paths.cache_dir("youtube_audio")), str(paths.data_root() / "uploads"),
+               str(paths.data_root() / "gallery")]
     return allowed, blocked
 
 
@@ -361,15 +703,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--share", action="store_true", default=False)
     ap.add_argument("--port", type=int, default=cfg.port)
     args = ap.parse_args(argv)
-    demo = build_app()
-    demo.queue(default_concurrency_limit=1)
-    allowed, blocked = served_paths()
     # Optional password (Colab Secret APP_PASSWORD -> MONTAGE_APP_PASSWORD via the bootstrap). Never logged.
+    # Without one, a public share link still saves montages but won't list or open them (spec 24 section 6.1).
     pw = os.environ.get("MONTAGE_APP_PASSWORD") or None
     auth = (os.environ.get("MONTAGE_APP_USER") or "montage", pw) if pw else None
+    demo = build_app(locked=args.share and not pw)
+    demo.queue(default_concurrency_limit=1)
+    allowed, blocked = served_paths()
     demo.launch(share=args.share, server_name="0.0.0.0", server_port=args.port, prevent_thread_lock=True,
+                theme=THEME, css=CSS,
                 allowed_paths=allowed, blocked_paths=blocked, show_error=True, auth=auth,
                 auth_message="Montage demo: sign in with the username and password you set." if auth else None)
+    threading.Thread(target=get_clip, daemon=True).start()  # preload CLIP in background so first generate saves ~10-20 s
     url = getattr(demo, "share_url", None) or getattr(demo, "local_url", None) or f"http://127.0.0.1:{args.port}"
     paths.atomic_write(paths.jobs_dir() / "app.url", url + "\n")
     print(f"APP URL: {url} (password {'on' if auth else 'off'})", flush=True)
