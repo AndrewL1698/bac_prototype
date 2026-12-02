@@ -228,7 +228,7 @@ Goal: one plain sentence per suggested song, written for the user, instead of th
 
 ## Human setup (once)
 1. On developer.spotify.com (Premium account), create an app.
-   - Redirect URI: `https://andrewl1698.github.io/bac_prototype/spotify/callback.html`.
+   - Redirect URI: `https://andrewl1698.github.io/montage/spotify/callback.html`.
    - Add up to 5 users under User Management.
 2. Enable GitHub Pages for the repo from `main` `/docs`. Until the branch merges, use branch `phase-12-songpick` `/docs`.
 3. Add the Colab Secret `SPOTIFY_CLIENT_ID`, then rerun the start cell.

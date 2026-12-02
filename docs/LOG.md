@@ -373,6 +373,16 @@ Format:
 - Blockers: none
 - Heads-up: new config key `music.beat_this.timeout_s`; `FullAnalysis` gains `beat_this_tried` (old caches default to False, so librosa-cached songs are redone once when Beat This! loads, as before). PR #8 edits the same `analyze_song` reuse check: keep both conditions.
 
+## 2026-11-17 15:30 ET | Shiven | phase 15 | branch phase-15-personalize
+- Done: days 8-10, personalization from Keep/Remove (spec 15 section 6). `montage/importance/personalize.py` records each recut's pins and excludes as per-session embedding sums in `DATA_ROOT/prefs/<user>.json` and nudges importance toward shots like the kept ones and away from shots like the removed ones, within each modality; `pipeline.recut` records, `pipeline.plan_edit` applies (EDL note "personalized from N kept/removed shots"); failures only log a warning. `python -m montage.importance.personalize --show` / `--reset`. Offline check `training/importance/evaluate_personalize.py` (simulated user on CUFED, same event type vs unrelated control, beta_max sweep). Tests: `tests/test_personalize.py`, `tests/test_personalize_eval.py`, plus a GPU pipeline test for recut.
+- Next: on Colab, the `personalize_eval` job, then set `importance.personalize.beta_max` (or `enabled: false`) from its recommendation; full `pytest -q` incl. the GPU pipeline test; PR after #10 merges.
+- Blockers: none.
+- Heads-up: `pipeline.plan_edit` has a new `personalize=True` argument (eval grids pass False); new config `importance.personalize` (+ `.eval`); new Drive folder `prefs/`. Until this branch merges nothing changes on main.
+
+## 2026-11-17 15:00 ET | Shiven | phase 15 | branch phase-15-personalize
+- Done: `personalize_eval` on Colab at a48ad43: recommended beta_max 0.3 (the default already): +0.023 tau for a user editing albums of the same event type (95% CI +0.017 to +0.031, 76% of albums better), -0.006 for an unrelated user (CI -0.013 to +0.000); 0.5 gains +0.038 but costs -0.023 for an unrelated user. RESULTS.md section "Personalization from Keep/Remove (phase 15)". Full `pytest -q` on Colab: 194 passed, 70 skipped.
+- Next: PR (builds on #10).
+- Blockers: none.
 ## 2026-11-18 01:07 ET | Andrew | phase 12.8 | branch phase-12-vibe
 - Done: PR #9 review items. Keshav: full `pytest -q` on Colab (below); CLAUDE.md section 11 now lists the Last.fm and MusicBrainz tag lookups. Shiven: `vibe_clip` and `vibe_mood` are rank-normalized over the scored songs before mixing (S2, S3); the album mood is recalibrated on the 133 CUFED event albums + our albums with the new `scripts/calibrate_album_mood.py` (S1). Merged main twice (PLAN conflicts only; kept every row and decision from main).
 - Done: app test on Colab T4. "Best vibe fit" gave Summer Trip and an upload of sedona_1 the same shortlist. Measured why: all three of our albums are photos from one trip (CLIP cos 0.98), while CUFED event albums get different songs (Birthday: party/danceable; Protest: aggressive/angry; Wedding: lovesong/mellow). Table in RESULTS.md. The calibration stays; centering the album CLIP embedding was measured and not adopted (PLAN decision).
@@ -382,6 +392,11 @@ Format:
 - Blockers: none.
 - Heads-up: CLAUDE.md section 11 changed (Last.fm, MusicBrainz). Config `songpick.vibe.album_mood_center` / `album_mood_scale` have new values. `AlbumVibe` gains `raw` (the mood before center/scale). New script `scripts/calibrate_album_mood.py`. The Connect Spotify button moved out of the song-pick accordion.
 
+## 2026-11-25 ET | Andrew | phase 24 | branch phase-24-simple-ui-docs
+- Done: docs for a simpler, calmer everyday UI (no code): new `docs/spec/24_simple_ui.md`, ROADMAP section F6, PLAN phase 24 (24.0 / 24.1 / 24.2), a Current work row and a Decision. Stages: 24.0 Gradio cleanup (3-step flow at `/`, today's full app as the team lab at `/lab`, Print Table look kept but calmer, labels unchanged); 24.1 React (TypeScript) frontend on `@gradio/client` served from the same VM and share link, with popup Spotify sign-in; 24.2 FastAPI + React only on a trigger (spec 24 section 7).
+- Next: Track 4 (Keshav) reviews the PR; then 24.0 on a new branch. In 24.1, CLAUDE.md's repo map and README gain `web/`.
+- Blockers: none.
+- Heads-up: phase 21 (FastAPI + timeline editor) is partly back as phase 24: a React frontend yes, FastAPI only on a trigger, timeline editor still out. 24.0 adds an `e2e` pytest marker (Playwright for Python). The generate/recut/export endpoint names and the first 11 outputs stay the contract the React app will use.
 ## 2026-11-18 ET | Andrew | phase 12.9 | branch phase-12-sentiment
 - Done: 12.9 sentiment match from audio. With the YouTube box ticked (now above **Suggest songs**), Suggest fetches the best 6 songs of the tag ranking, reads each one's mood with the MERT emotion head over its default excerpt (the editor's cached `analyze_song`), and re-ranks them; the audio mood replaces the tag-lexicon mood for those songs ("Sounds upbeat, like your photos"). Unticked, blocked, or no MERT head: the tag ranking as before, with a note when the fetch failed. New `montage/songpick/sentiment.py`, `scripts/calibrate_song_mood.py`; `c-pop`/`cpop`/`mandopop`/`chinese` in `configs/tag_mood.tsv`.
 - Results: local (no torch) song-pick + app + scaffold + hygiene: 119 passed, 7 skipped. Full local `pytest -q`: 210 passed, 82 skipped, 2 failed, both not from this branch (`test_job_stop` fails on main too on macOS; the live tag lookup flaked once, passes alone).
@@ -402,3 +417,67 @@ Format:
 - Next: with `ANTHROPIC_API_KEY`: `test_why_live` and the smoke claude check. App test with the YouTube box ticked (Andrew). Andrew's call: weight valence lower in the audio match or raise `w_sent` (RESULTS). Then merge #15, then #16.
 - Blockers: no `ANTHROPIC_API_KEY` / `YOUTUBE_COOKIES` in Colab Secrets yet.
 - Heads-up: Colab gotchas: (1) the shared song cache on Drive holds fields from the phase 14 branch; `main` crashes on those songs until a `load_cached` fix like 4742b12 merges. (2) Two processes compiling librosa's numba code at once can corrupt numba's on-disk cache, after which every song analysis segfaults (on `main` too); fix: delete `*.nbi`/`*.nbc` under the librosa package. Run heavy jobs one at a time. (3) `smoke_models.py` mert check failed on `main` with transformers 5.22 (fixed in #15). (4) `colab_bootstrap.py` crashes when the runtime has no GPU (nvidia-smi missing).
+
+## 2026-12-01 15:45 ET | Shiven | phase 15 | branch phase-15-personalize
+- Done: PR #14 review (Keshav): personalization is off by default (`importance.personalize.enabled: false`) and records nothing while off, since everyone on one share link is one user. Tests: off by default records and changes nothing; the GPU pipeline test checks a recut with defaults stores nothing, then enables it. Merged main (PLAN: kept every row and decision, phase 15 checklist updated: days 1-3 and 4-7 merged).
+- Next: Colab `pytest -q` on the merged branch, then merge.
+- Blockers: none.
+- Heads-up: `importance.personalize.enabled` now defaults to false; nothing changes for anyone unless they turn it on.
+## 2026-11-25 ET | Andrew | phase 24 | branch phase-24-simple-ui-docs
+- Done: docs for a simpler, calmer everyday UI (no code): new `docs/spec/24_simple_ui.md`, ROADMAP section F6, PLAN phase 24 (24.0 / 24.1 / 24.2), a Current work row and a Decision. Stages: 24.0 Gradio cleanup (3-step flow at `/`, today's full app as the team lab at `/lab`, Print Table look kept but calmer, labels unchanged); 24.1 React (TypeScript) frontend on `@gradio/client` served from the same VM and share link, with popup Spotify sign-in; 24.2 FastAPI + React only on a trigger (spec 24 section 7).
+- Next: Track 4 (Keshav) reviews the PR; then 24.0 on a new branch. In 24.1, CLAUDE.md's repo map and README gain `web/`.
+- Blockers: none.
+- Heads-up: phase 21 (FastAPI + timeline editor) is partly back as phase 24: a React frontend yes, FastAPI only on a trigger, timeline editor still out. 24.0 adds an `e2e` pytest marker (Playwright for Python). The generate/recut/export endpoint names and the first 11 outputs stay the contract the React app will use.
+
+## 2026-12-01 17:58 ET | Andrew | phase 24 | branch phase-24-simple-ui-docs
+- Done: PR #17 revised (docs only). 24.1 is now a two-page React app on `@gradio/client`: a dashboard of past montages at `/` with a "+" card (`/new`: today's Media panel, Advanced, the optional brief, Generate; progress in the card, then the editor opens) and the editor at `/m/<id>` (video, Director, Revise, plus a Song and brief panel to switch the song and Regenerate). It is split into 24.1a (gallery backend, its own PR) and 24.1b (React). Phase 23 "My montages" gallery folded into 24.1a. Rebased onto main.
+- Next: Andrew and Keshav review #17; then 24.0 on a new branch.
+- Blockers: none.
+- Heads-up: phase 23 (Track 4) is now part of phase 24; Keshav, please confirm in the PR. 24.1a changes the F5 decision in two ways: Gradio basic auth with a new Colab Secret `MONTAGE_APP_PASSWORD` (was "no login"), and uploads copied to new `DATA_ROOT/uploads/<user>/` (plus `DATA_ROOT/gallery/<user>.sqlite`). New gallery endpoints `list_montages`, `open_montage`, `rename_montage`, `delete_montage`, `regenerate`; the generate/recut/export contract is unchanged, and `Session`/`schemas.md` don't change. After 24.1b, the Gradio everyday page moves from `/` to `/simple`.
+
+## 2026-12-02 02:05 ET | Andrew | repo rename | branch repo-rename-montage
+- Done: the GitHub repo is now `AndrewL1698/montage` (was `bac_prototype`). GitHub Pages moved with it and the old callback URL 404s, so Connect Spotify broke. `songpick.spotify.redirect_uri` now points at `https://andrewl1698.github.io/montage/spotify/callback.html`; repo URLs in CLAUDE.md, KICKOFF.md, README, DEMO.md, spec 00/12, `colab_bootstrap.py` and `start_app.py` updated. The Colab folder stays `/content/bac_prototype` (no notebook changes).
+- Next: Andrew adds the new redirect URI in the Spotify Developer Dashboard.
+- Blockers: none.
+- Heads-up: config value `songpick.spotify.redirect_uri` changed; Spotify sign-in fails until the new URI is in the Spotify dashboard. Old clone URLs still work (GitHub redirects), but update your remote: `git remote set-url origin https://github.com/AndrewL1698/montage`. GitHub Pages still publishes from branch `phase-12-songpick` /docs: keep that branch until Pages is switched to `main`.
+
+## 2026-12-02 11:52 ET | Andrew | phase 24.0 | branch phase-24-gradio-cleanup
+- Done: 24.0 Gradio cleanup (spec 24 sections 2-5). `/` is the everyday flow: three steps (media with "Try with sample photos", song with "Use a sample song" and Pick a song for me, optional brief + Generate, disabled until there is media and a song); after the cut the steps fold into a summary line with Edit, and the page shows the video, Export 1080p (renders, then downloads), the run id, the Director column and Revise. Today's full app moved to `/lab` with a Run id box that reopens a cut from `/`. Calmer Print Table CSS in `theme.py`. New `tests/test_e2e_simple_ui.py` (Playwright), `e2e` marker, `pytest-playwright` pinned.
+- Results: local `pytest -q -m "not network"`: 211 passed, 86 skipped (`test_job_stop` deselected: fails on main on macOS). Andrew checked the flow by hand on Colab (T4), including Pick a song for me.
+- Next: Colab run of `tests/test_app.py`, `tests/test_e2e_simple_ui.py` and full `pytest -q` before merge; then 24.1a.
+- Blockers: none.
+- Heads-up: the app's main page is now the simple flow; the full app (Advanced, Lab tabs) is at `<link>/lab`. API: `/generate`, `/recut`, `/export` unchanged on `/`; the lab's copies are `/lab_generate`, `/lab_recut`, `/lab_export`, plus `/open_run`. New pytest marker `e2e`; new requirements `pytest-playwright`, `playwright`.
+
+## 2026-12-02 12:09 ET | Andrew | phase 24.0 | branch phase-24-gradio-cleanup
+- Done: Colab tests on a CPU runtime (GPU quota used up): phase 24 files 5 passed, 5 skipped (no GPU: `test_app.py` and the e2e full flow), 1 failed: `test_lab_page` looked for tabs inside the closed Lab accordion (test bug, fixed in dac26b5 by opening it first). The lab and phone-width e2e tests now run without a GPU (ab7e8e7). Full `pytest -q` on CPU was still running at session end.
+- Next: on a GPU runtime: `tests/test_app.py`, `tests/test_e2e_simple_ui.py` (needs `python -m playwright install --with-deps chromium` and `scripts/make_fixtures.py`) and full `pytest -q`; post results on PR #19, then merge.
+- Blockers: Colab GPU quota.
+
+## 2026-12-02 12:43 ET | Andrew | phase 24.0 | branch phase-24-gradio-cleanup
+- Done: no GPU anywhere, so the GPU-free parts of the checks ran locally against Gradio 6.30. API contract: every endpoint `tests/test_app.py` uses (`generate`, `recut`, `export`, `naive`, `load_pair`, `vote_*`) has the same inputs and the same outputs (first 11 for generate/recut) as on main, compared from both apps' configs. `test_app.py`'s rate-tab and password checks, run as a script against a launched branch app: pass. `tests/test_e2e_simple_ui.py` + hygiene: 6 passed, 1 skipped (the full browser flow needs the pipeline on a GPU; Andrew ran that flow by hand on a T4).
+- Next: merge #19; the GPU-only tests (`test_app.py` generate/recut and too-few-files, the e2e full flow, full `pytest -q` on Colab) on the next GPU session.
+- Blockers: Colab GPU quota.
+
+## 2026-12-02 13:11 ET | Andrew | phase 24.1a | branch phase-24-gallery
+- Done: 24.1a My montages backend (spec 24 section 6.1). New `montage/app/gallery.py`: a JSON list per person at `DATA_ROOT/gallery/<user>.json` (not SQLite: unreliable on the Drive mount). Generate on `/` copies uploads to `DATA_ROOT/uploads/<user>/<sha256>/<original name>` (name and file time kept for story order) and saves the montage; Recut, Regenerate and Export update the same entry; `/lab` never saves. Endpoints `list_montages`, `rename_montage`, `delete_montage` (`gr.api`), `open_montage`, `regenerate` (events on `/` that set its session state). A cover thumbnail is copied to `runs/<run>/cover.jpg`. On a share link without `APP_PASSWORD` montages are saved but every gallery endpoint refuses. Spec 24, PLAN Decisions, CLAUDE.md, README updated.
+- Results: `tests/test_gallery.py` 8 passed locally against gradio 6.30 + FFmpeg (pipeline stubbed: save, uploads copied once, lab doesn't save, open after a recycle then Recut/Export, regenerate, rename, delete keeps shared uploads and demo media, locked link, password). Local `pytest -q -m "not gpu and not media and not api and not e2e"` green (`test_job_stop` deselected: fails on main on macOS).
+- Next: `tests/test_app.py` and the e2e full flow on a Colab GPU; then 24.1b (spike: serve `web/dist` at `/`, move the Gradio page to `/simple`, auth cookie for `@gradio/client`).
+- Blockers: none.
+- Heads-up: new Drive folders `gallery/` and `uploads/` (private, blocked from serving). `/generate` and `/recut` gain one output at the end, the montage id (the first 11 are unchanged). New endpoints as above.
+
+## 2026-12-02 13:41 ET | Andrew | phase 24.1a | branch phase-24-gallery
+- Done: a teammate ran the full suite on Colab (L4) for PR #21 at 6d25d5a: 297 passed, 2 failed, 9 skipped (7 API tests without Secrets, 1 needs the MERT head on Drive, 1 timing test on request). All 8 `tests/test_gallery.py` tests passed. Fixed the two test bugs: the e2e full flow read the run id with `.runid`, which matches Gradio's Markdown wrapper and its inner `.prose` div (Playwright strict mode); it now uses `.prose.runid` (bug since 24.0, also on main). `test_keep_upload` checked the path with a hard-coded `/`, which failed on Windows; it now compares `Path` parts.
+- Results: the other failure, `test_songpick_vibe.py::test_tag_lookup_live` (`network` marker), got no tags back from the live MusicBrainz lookup: flaky, unrelated to this PR.
+- Next: rerun `pytest tests/test_e2e_simple_ui.py` on a Colab GPU to confirm the selector, then merge #21.
+- Blockers: none.
+
+## 2026-12-02 14:25 ET | Andrew | phase 24.1a | branch phase-24-gallery
+- Done: checked the e2e selector fix on a Colab CPU runtime (2 cores, no GPU) at e2bb4c9. A one-off check (VM only, not committed) launched the app with the pipeline stubbed and clicked Generate in Chromium: `.runid` matches 2 elements (the old failure), `.prose.runid` reads the run id; 1 passed in 25 s. `tests/test_e2e_simple_ui.py` with its GPU skip turned off for the run: 4 passed; the full flow timed out (the first Generate on the real pipeline takes over 10 minutes on 2 CPU cores).
+- Next: Keshav reviews #21, then merge. The full browser flow still wants one GPU run at some point (any later e2e run on a GPU covers it).
+- Blockers: none.
+
+## 2026-12-02 15:52 ET | Andrew | phase 24.1a follow-ups | branch phase-24-gallery-fixes
+- Done: PR #21 merged by Keshav (e7ec15b) after a Colab L4 run at 12c2bfc: 298 passed, 1 failed (`test_tag_lookup_live`, flaky live MusicBrainz), 9 skipped; `test_everyday_flow` passes with `.prose.runid`. Windows: 224 passed. Branch `phase-24-gallery` deleted. Follow-ups from his review: a song fetched from YouTube is no longer copied to `uploads/` (the montage points at `cache/youtube_audio/<id>.m4a`, new `youtube.cached_original`); `gallery.follow` does the slow part (EDL, session, cover) before taking the lock; gallery times are UTC-aware (older rows read as UTC); spec 24 says the gallery is shared by everyone with the app password.
+- Results: `tests/test_gallery.py` 11 passed locally (gradio 6.30); the 3 new tests fail on main's `gallery.py`.
+- Next: merge this PR; Andrew runs the restart check (open a saved montage after a runtime recycle, time `open_montage`); then 24.1b (spike).
+- Blockers: none.
