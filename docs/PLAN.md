@@ -116,6 +116,7 @@ Extension (2 weeks, see ROADMAP.md)
 | 15. Photo-album importance (CUFED; spec 15_cufed.md) | Shiven | phase-15-personalize | 2026-11-10 | Track 2; days 1-3 merged (PR #6); days 4-7 merged (PR #10, photo ranker deployed: CUFED tau 0.305 vs 0.079); days 8-10: personalization (off by default), PR #14 |
 | 12.9 sentiment match from audio (MERT head); then 12.10 "why this song" | Andrew | phase-12-sentiment | 2026-11-18 | Track 1 |
 | 14. Temporal emotion model (outside the 2-week re-scope; see note above) | Andy | phase-14-temporal-emotion-pr | 2026-11-04 | PR open for review (2026-11-11); 14.1-14.4 done; GPU tests on the PR branch still to run; temporal head off by default |
+| 24.1b React dashboard + editor (spec 24 section 6.2) | Andrew | phase-24-react (integration; PRs A/B/C target it) | 2026-12-02 | Kept off main until fully tested (demo safety): React sits behind `app.react_ui: false`, so `/` stays the Gradio page. Dev and tests run locally on a stubbed pipeline; Keshav runs the GPU check at the end |
 
 ## Decisions
 
