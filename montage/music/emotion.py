@@ -13,6 +13,8 @@ Heuristic path (fallback): arousal from loudness/onsets/brightness, valence 0.
 
 from __future__ import annotations
 
+import functools
+import os
 import threading
 
 import numpy as np
@@ -114,10 +116,20 @@ def emotion_model_id() -> str:
     """Which emotion model a new analysis would use, with its weights hash: 'temporal:<h>', 'window:<h>' or
     'heuristic'. Cached song analyses store it, so retraining or deploying a head invalidates them."""
     if temporal_available():
-        return f"temporal:{cache.file_hash(temporal_path())}"
+        return f"temporal:{_weights_hash(temporal_path())}"
     if mert_available():
-        return f"window:{cache.file_hash(head_path())}"
+        return f"window:{_weights_hash(head_path())}"
     return "heuristic"
+
+
+def _weights_hash(path) -> str:
+    st = os.stat(path)  # a retrained file has a new size or time, so the hash below is redone
+    return _hash_once(str(path), st.st_size, st.st_mtime_ns)
+
+
+@functools.lru_cache(maxsize=8)
+def _hash_once(path: str, size: int, mtime_ns: int) -> str:
+    return cache.file_hash(path)
 
 
 def make_head(layers: int = 13, dim: int = 768, hidden: int = 256):
