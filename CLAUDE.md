@@ -2,7 +2,7 @@
 
 Read this file at the start of every session. It is the source of truth for architecture, conventions, collaboration, and how to operate the Colab GPU. Phase details live in `docs/spec/`. The plan and who owns what live in `docs/PLAN.md`. Progress history lives in `docs/LOG.md`.
 
-Repo: https://github.com/AndrewL1698/bac_prototype (public). Four people work in it (Andrew, Keshav and two more; see `docs/PLAN.md` for tracks), each possibly with their own Claude Code session. Assume someone else may have pushed since you last looked.
+Repo: https://github.com/AndrewL1698/montage (public). Four people work in it (Andrew, Keshav and two more; see `docs/PLAN.md` for tracks), each possibly with their own Claude Code session. Assume someone else may have pushed since you last looked.
 
 ## 1. What we are building
 
@@ -134,7 +134,7 @@ Author = the human driving the session (from `git config user.name` or `MONTAGE_
 1. Call `open_colab_browser_connection` (from the project's `colab-mcp` server; in a cloud session linked to the human's computer the same tool appears with an `mcp__remote-devices__colab-mcp__` prefix). If no colab-mcp tools exist, run `/mcp` to check the server state and ask the human to approve or restart it. The human accepts the connection in the browser tab and selects the **A100 GPU runtime** if not already set. If the call times out, ask the human to check the tab; retry once; if it still fails, ask them to restart the MCP server and clear colab.research.google.com cookies.
 2. After connecting, tools for notebook cells unlock (names vary by version; use the tool descriptions). Typical: add a code cell, run it, read output.
 3. **Bootstrap each new runtime** with one short cell (see `docs/spec/00_setup.md`):
-   `!git clone -q https://github.com/AndrewL1698/bac_prototype /content/bac_prototype 2>/dev/null; python /content/bac_prototype/scripts/colab_bootstrap.py --branch <your-branch>`
+   `!git clone -q https://github.com/AndrewL1698/montage /content/bac_prototype 2>/dev/null; python /content/bac_prototype/scripts/colab_bootstrap.py --branch <your-branch>`
    Drive mount and first Secrets access show prompts in the tab; tell the human to approve them.
 4. **Sync code** after pushing from local: `!cd /content/bac_prototype && git fetch -q && git checkout -q <branch> && git pull -q && pip install -q -e .` (pip only if requirements changed). Colab must run the branch you are working on, not `main`, while a phase is in progress.
 5. **Short commands (<25 s):** run directly in a cell.
