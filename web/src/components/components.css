@@ -22,6 +22,9 @@
   text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px;
 }
 .btn-link:hover:not(:disabled) { color: var(--text); text-decoration-color: currentColor; }
+a.btn:not(.btn-link) { text-decoration: none; display: inline-flex; align-items: center; } /* router Links as buttons */
+a.btn-secondary:hover { color: var(--text); }
+a.btn-primary:hover { color: var(--ink); }
 .btn:disabled {
   background: var(--input); border-color: var(--line); color: var(--placeholder); cursor: not-allowed;
 }
@@ -181,6 +184,7 @@ input:disabled, textarea:disabled, select:disabled { color: var(--placeholder); 
   animation: settle var(--settle) both;
 }
 .readout dd.lit { color: var(--accent); }
+.readout .unit { font-size: 13px; font-weight: 600; letter-spacing: 0; margin-left: 4px; }
 .readout dd.word { font-size: 16px; font-weight: 600; letter-spacing: 0; }
 .readout.is-idle dd { color: var(--placeholder); animation: none; }
 @keyframes settle { from { opacity: 0.25; transform: translateY(3px); } to { opacity: 1; transform: none; } }
