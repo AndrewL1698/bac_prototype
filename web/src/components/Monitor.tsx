@@ -24,12 +24,13 @@ export function Readout({ tempo, shots, length, director, cutKey }: {
   tempo?: number; shots?: number; length?: number; director?: string; cutKey?: string;
 }) {
   const idle = !cutKey;
+  const none = "–"; // until the first cut lands
   return (
     <dl className={`readout${idle ? " is-idle" : ""}`} key={cutKey ?? "idle"}>
-      <div><dt>Tempo</dt><dd className="lit">{idle ? "---" : tempo} BPM</dd></div>
-      <div><dt>Shots</dt><dd>{idle ? "--" : shots}</dd></div>
-      <div><dt>Length</dt><dd>{idle || length === undefined ? "-:--" : mmss(length)}</dd></div>
-      <div><dt>Director</dt><dd className="word">{idle ? "--" : director}</dd></div>
+      <div><dt>Tempo</dt><dd className="lit">{idle ? none : tempo}<span className="unit">BPM</span></dd></div>
+      <div><dt>Shots</dt><dd>{idle ? none : shots}</dd></div>
+      <div><dt>Length</dt><dd>{idle || length === undefined ? none : mmss(length)}</dd></div>
+      <div><dt>Director</dt><dd className="word">{idle ? none : director}</dd></div>
     </dl>
   );
 }

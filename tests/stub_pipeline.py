@@ -107,8 +107,8 @@ def install(setattr: Callable, work_dir, n_shots: int = 2, delay: float = 0.0, b
         s.runs.append(run_id)
         pipeline.save_session(s)
         res = RunResult(run_id=run_id, edl_path=str(rd / "edl.json"), video_path=str(rd / "preview.mp4"),
-                        preview=True, editor_note="Stub cut: the pipeline is stubbed, so every photo is a flat "
-                                                  "colour and the music is silent.", timings={}, fallbacks=[])
+                        preview=True, editor_note="Stub cut: the pipeline is stubbed, so the photos are "
+                                                  "drawn landscapes and the music is silent.", timings={}, fallbacks=[])
         paths.atomic_write(rd / "result.json", res.model_dump_json())
         return res
 

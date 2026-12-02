@@ -1,8 +1,8 @@
 """Run the app on a laptop with no GPU, for working on the React app (web/) and the Gradio pages.
 
-The pipeline is stubbed (tests/stub_pipeline.py): Generate takes a few seconds, with progress, and returns a test
-pattern video with flat-colour shots. Montages, uploads and runs persist under ./data/dev (gitignored). Needs the
-pinned gradio and FFmpeg; no PyTorch.
+The pipeline is stubbed (tests/stub_pipeline.py): Generate takes a few seconds, with progress, and returns a slideshow
+of drawn landscapes. Montages, uploads and runs persist under ./data/dev (gitignored). Needs the pinned gradio and
+FFmpeg; no PyTorch.
 
     python scripts/dev_ui.py               # API, /simple and /lab at http://localhost:7860
     cd web && npm run dev                  # the React app at http://localhost:5173 (talks to :7860)
