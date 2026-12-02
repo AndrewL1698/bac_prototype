@@ -39,6 +39,7 @@ _Keep this list current. Update it when a phase merges to `main`._
 - **Phase 11 (evaluation):** `scripts/make_eval_set.py` builds held-out eval albums and songs; `python -m montage.eval.run_grid` (as a job) plans every album x song with the full editor, three baselines and five ablations (3 seeds each) and writes metrics, slide figures, and `montage_data/eval/report.md`; `python -m montage.eval.render_check` renders the full cuts and checks with scene detection that every cut lands on its planned frame. Headline numbers in [`docs/RESULTS.md`](docs/RESULTS.md).
 - **Phase 24.0 (simple everyday UI):** the app's main page `/` is a guided flow: 1 add photos and videos (or "Try with sample photos"), 2 pick a song (upload, "Use a sample song", or Pick a song for me), 3 an optional brief and **Generate** (enabled once there is media and a song). After the cut, the steps fold into a one-line summary (**Edit** opens them again) and the page shows the video, **Export 1080p** (renders, then downloads the MP4), the Director column and Revise. Today's full app is the team lab at `/lab` (Advanced, Under the hood, Compare, Rate), where a run id from under the video on `/` reopens that cut. Browser tests: `tests/test_e2e_simple_ui.py` (`e2e` marker, needs `python -m playwright install --with-deps chromium`).
 - **Phase 24.1a (My montages backend):** every montage made on `/` is saved automatically (`DATA_ROOT/gallery/<user>.json`); its uploads are copied to `DATA_ROOT/uploads/<user>/` first, so it reopens after the Colab runtime is recycled. Recut, Regenerate and Export keep the same entry on its latest cut; `/lab` never saves. API for the coming React app: `list_montages`, `open_montage`, `rename_montage`, `delete_montage`, `regenerate`. On a share link without `APP_PASSWORD` montages are still saved but not listed or opened. Tests: `tests/test_gallery.py` (pipeline stubbed; no GPU).
+- **Phase 24.1b (React app, in progress on branch `phase-24-react`, off by default):** a React (TypeScript) app in `web/` for `/` (My montages), `/new` and `/m/<id>`, talking to the same server through `@gradio/client`; the Gradio page moves to `/simple`. Turned on with `start_app.py --react` or config `app.react_ui`. Work on it on a laptop with no GPU: see "Work on the React app locally". Tests: `tests/test_web_api.py`.
 - **Phase 17 (story order):** every montage follows capture time by default, also with no brief; a brief that asks for another order ("shuffle", "mix it up", "random order") turns it off.
 
 ## How it works (one paragraph)
@@ -66,6 +67,17 @@ The app **sees** your media (CLIP embeddings, an aesthetic score, mood, tags, sh
 5. In the app (`<link>/`): add photos and videos (or try the sample photos), pick a song, optionally write a brief, **Generate**. Keep or remove shots, give notes and **Recut**. **Export 1080p** downloads the MP4. The team lab with every control is at `<link>/lab`.
 
 Keep the Colab tab open while you use the app.
+
+## Work on the React app locally (no GPU)
+
+The pipeline is stubbed (`tests/stub_pipeline.py`): Generate takes a few seconds and returns a test-pattern video, so the whole app can be clicked through on a laptop. Needs Node 20.19+, FFmpeg, and the pinned `gradio` in your Python env (no PyTorch).
+
+```
+python scripts/dev_ui.py                 # API + Gradio pages at http://localhost:7860 (data in ./data/dev)
+cd web && npm ci && npm run dev          # React app at http://localhost:5173 (reloads as you edit)
+python scripts/dev_ui.py --password      # sign-in on, as with APP_PASSWORD (prints a random password)
+cd web && npm run build && cd .. && python scripts/dev_ui.py --built   # the built app at http://localhost:7860/
+```
 
 ## Command line
 
@@ -149,7 +161,9 @@ configs/      default.yaml (every weight and threshold), tags.txt
 docs/         PLAN.md  LOG.md  RESULTS.md  DEMO.md  spec/
 montage/      the app: ingest, candidates, features, importance, music, director, planning, render, app, eval
 training/     emotion (MERT + DEAM), importance (SumMe/TVSum ranker, CUFED photo albums)
-scripts/      colab_bootstrap, run_job, job_status, make_fixtures, smoke_models, mirror_beat_this
+scripts/      colab_bootstrap, start_app, run_job, job_status, make_fixtures, smoke_models, mirror_beat_this,
+              dev_ui (the app on a laptop, pipeline stubbed), build_web (builds web/ for the app)
+web/          React (TypeScript, Vite) app for /, /new, /m/<id> (phase 24.1b)
 tests/        pytest suite (fixtures are generated, not committed)
 ```
 
